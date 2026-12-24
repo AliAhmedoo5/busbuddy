@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Check, Copy, RefreshCw, X } from 'lucide-react';
+import { AlertTriangle, Check, Copy, RefreshCw, X } from 'lucide-react';
 import { QRCodeSVG } from 'qrcode.react';
 import { generatePairingRoomCode } from '../store/firebaseConfig';
 import { useApp } from '../state/AppProvider';
@@ -11,10 +11,41 @@ const PAIRING_BUS_OPTIONS = [
   { id: 'R3-03', label: 'R3-03 • Peoples Red Bus', color: '#D92332' },
 ];
 
+export function isMobileReachableHttpsOrigin(origin: string): boolean {
+  try {
+    const parsed = new URL(origin);
+    if (parsed.protocol !== 'https:') return false;
+    const host = parsed.hostname.toLowerCase();
+    if (
+      host === 'localhost' ||
+      host === '127.0.0.1' ||
+      host === '[::1]' ||
+      host === '::1' ||
+      host === '0.0.0.0'
+    ) {
+      return false;
+    }
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function getDefaultOrigin(): string {
+  const configured =
+    typeof import.meta !== 'undefined' && import.meta.env?.VITE_PUBLIC_URL
+      ? String(import.meta.env.VITE_PUBLIC_URL).trim().replace(/\/+$/, '')
+      : '';
+  if (configured) return configured;
+  return typeof window !== 'undefined' ? window.location.origin : 'https://busbuddy.app';
+}
+
 export function QrPairingModal() {
   const {
     pairModalOpen,
     setPairModalOpen,
+    buses,
+    nowMs,
     roomId,
     syncMode,
     isFirebaseReady,
@@ -26,6 +57,7 @@ export function QrPairingModal() {
   const [activeRoomCode, setActiveRoomCode] = useState<string>(
     () => roomId ?? generatePairingRoomCode()
   );
+  const [customOrigin, setCustomOrigin] = useState<string>(() => getDefaultOrigin());
   const [copied, setCopied] = useState<boolean>(false);
 
   // Sync native <dialog> open/close state with context
@@ -47,16 +79,33 @@ export function QrPairingModal() {
     }
   }, [activeRoomCode, joinPairingRoom, pairModalOpen, roomId]);
 
+  const effectiveOrigin = useMemo(() => {
+    const trimmed = customOrigin.trim().replace(/\/+$/, '');
+    return trimmed || getDefaultOrigin();
+  }, [customOrigin]);
+
+  const originIsMobileReady = useMemo(
+    () => isMobileReachableHttpsOrigin(effectiveOrigin),
+    [effectiveOrigin]
+  );
+
   // Reset copied confirmation when URL changes
   useEffect(() => {
     setCopied(false);
-  }, [activeRoomCode, selectedBusId]);
+  }, [activeRoomCode, selectedBusId, effectiveOrigin]);
 
   const pairingUrl = useMemo(() => {
-    const origin =
-      typeof window !== 'undefined' ? window.location.origin : 'https://busbuddy.app';
-    return `${origin}/sensor?room=${activeRoomCode}&bus=${selectedBusId}&cam=live`;
-  }, [activeRoomCode, selectedBusId]);
+    return `${effectiveOrigin}/sensor?room=${activeRoomCode}&bus=${selectedBusId}&cam=live`;
+  }, [activeRoomCode, effectiveOrigin, selectedBusId]);
+
+  const isPhoneConnected = useMemo(() => {
+    return buses.some(
+      (b) =>
+        b.busId === selectedBusId &&
+        b.source === 'live-sensor' &&
+        nowMs - b.timestamp < 15_000
+    );
+  }, [buses, nowMs, selectedBusId]);
 
   const handleClose = () => {
     setPairModalOpen(false);
@@ -167,9 +216,66 @@ export function QrPairingModal() {
                 New Room
               </button>
             </div>
+
+            <div
+              data-testid="qr-phone-status"
+              className="inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor: isPhoneConnected
+                  ? 'rgba(16, 185, 129, 0.14)'
+                  : 'var(--surface-interactive)',
+                borderColor: isPhoneConnected ? '#10B981' : 'var(--border-hairline)',
+                color: isPhoneConnected ? '#10B981' : 'var(--text-secondary)',
+              }}
+            >
+              <span
+                className="inline-block size-2 rounded-full"
+                style={{
+                  backgroundColor: isPhoneConnected ? '#10B981' : '#64748B',
+                }}
+                aria-hidden="true"
+              />
+              {isPhoneConnected
+                ? 'Phone Bus Cam Connected • Live'
+                : 'Waiting for phone scan...'}
+            </div>
           </div>
 
           <div className="flex flex-col gap-3">
+            {!originIsMobileReady && (
+              <div
+                data-testid="qr-origin-warning"
+                className="flex flex-col gap-1.5 rounded-lg border p-2.5 text-xs"
+                style={{
+                  backgroundColor: 'rgba(245, 158, 11, 0.14)',
+                  borderColor: '#F59E0B',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                <span className="inline-flex items-center gap-1.5 font-semibold text-amber-400">
+                  <AlertTriangle className="size-3.5 shrink-0" aria-hidden="true" />
+                  Mobile Camera Needs HTTPS
+                </span>
+                <span style={{ color: 'var(--text-secondary)' }}>
+                  Phones cannot reach localhost or open cameras over plain HTTP. Use your deployed HTTPS URL or paste a tunnel URL below.
+                </span>
+              </div>
+            )}
+
+            <label className="flex flex-col gap-1 text-xs font-semibold">
+              <span style={{ color: 'var(--text-secondary)' }}>
+                Mobile HTTPS Host
+              </span>
+              <input
+                type="url"
+                value={customOrigin}
+                onChange={(e) => setCustomOrigin(e.target.value)}
+                placeholder="https://your-app.vercel.app"
+                aria-label="Mobile HTTPS host"
+                data-testid="qr-custom-origin"
+                className="font-mono-tabular surface-interactive rounded-lg px-2.5 py-1.5 text-xs"
+              />
+            </label>
             <div>
               <p
                 className="mb-1.5 text-xs font-semibold uppercase tracking-wider"

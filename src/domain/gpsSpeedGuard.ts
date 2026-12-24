@@ -3,6 +3,7 @@ import type { CorridorId, Direction, GpsSource, LatLng } from './types';
 
 export const INDOOR_CORRIDOR_THRESHOLD_KM = 2.0;
 export const STATIONARY_SPEED_KMH = 1.5;
+export const MAX_VALID_SPEED_KMH = 150;
 
 export interface GpsReading {
   lat: number;
@@ -40,7 +41,9 @@ export function evaluateGpsReading(
   }
 
   const isAtRest = rawSpeedKmh < STATIONARY_SPEED_KMH;
-  const speedKmh = isAtRest ? 0 : Math.round(rawSpeedKmh);
+  const speedKmh = isAtRest
+    ? 0
+    : Math.min(MAX_VALID_SPEED_KMH, Math.max(0, Math.round(rawSpeedKmh)));
   const speedLabel = isAtRest ? '0 km/h (At Rest)' : `${speedKmh} km/h`;
 
   const polyline = getCorridorPolyline(corridorId, direction);

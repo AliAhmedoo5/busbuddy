@@ -1,7 +1,10 @@
 import { useEffect, useRef, type RefObject } from 'react';
+import { Play, RefreshCw } from 'lucide-react';
 import type { CentroidDetection, TripwireOrientation } from '../domain/doorwayCounter';
 
 export type CameraInputMode = 'simulated' | 'webcam' | 'upload';
+export type CameraStreamState = 'idle' | 'requesting' | 'needs-gesture' | 'live' | 'error';
+export type DetectorStatus = 'idle' | 'loading' | 'ready' | 'error';
 
 export interface HudOverlayActor {
   id?: number;
@@ -24,6 +27,11 @@ export interface SensorCctvHudProps {
   orientation: TripwireOrientation;
   swapInOut: boolean;
   cameraMode: CameraInputMode;
+  cameraState?: CameraStreamState;
+  detectorStatus?: DetectorStatus;
+  mirrorPreview?: boolean;
+  onTapStartCamera?: () => void;
+  onSwitchCamera?: () => void;
   actors: HudOverlayActor[];
   detections?: CentroidDetection[];
   videoRef?: RefObject<HTMLVideoElement | null>;
@@ -48,6 +56,11 @@ export function SensorCctvHud({
   orientation,
   swapInOut,
   cameraMode,
+  cameraState = 'idle',
+  detectorStatus = 'idle',
+  mirrorPreview = false,
+  onTapStartCamera,
+  onSwitchCamera,
   actors,
   detections = [],
   videoRef,
@@ -113,19 +126,21 @@ export function SensorCctvHud({
           }));
 
     for (const item of items) {
-      const cx = item.x * w;
+      const displayX = mirrorPreview && cameraMode === 'webcam' ? 1 - item.x : item.x;
+      const cx = displayX * w;
       const cy = item.y * h;
       if (item.bbox) {
         const [bx, by, bw, bh] = item.bbox;
+        const displayBx = mirrorPreview && cameraMode === 'webcam' ? 1 - bx - bw : bx;
         ctx.strokeStyle = '#10B981';
         ctx.lineWidth = 2;
-        ctx.strokeRect(bx * w, by * h, bw * w, bh * h);
+        ctx.strokeRect(displayBx * w, by * h, bw * w, bh * h);
         if (item.label) {
           ctx.fillStyle = '#10B981';
-          ctx.fillRect(bx * w, Math.max(0, by * h - 16), 92, 16);
+          ctx.fillRect(displayBx * w, Math.max(0, by * h - 16), 92, 16);
           ctx.fillStyle = '#0B0E11';
           ctx.font = 'bold 10px monospace';
-          ctx.fillText(item.label, bx * w + 4, Math.max(11, by * h - 5));
+          ctx.fillText(item.label, displayBx * w + 4, Math.max(11, by * h - 5));
         }
       } else {
         ctx.fillStyle = 'rgba(16, 185, 129, 0.25)';
@@ -143,7 +158,7 @@ export function SensorCctvHud({
       ctx.arc(cx, cy, 4, 0, Math.PI * 2);
       ctx.fill();
     }
-  }, [actors, cameraMode, detections]);
+  }, [actors, cameraMode, detections, mirrorPreview]);
 
   const inIsFirstSide = !swapInOut;
   const inBadgeText = orientation === 'horizontal' ? (inIsFirstSide ? '↑ IN' : '↓ IN') : (inIsFirstSide ? '← IN' : '→ IN');
@@ -195,7 +210,9 @@ export function SensorCctvHud({
             playsInline
             muted
             autoPlay
-            className="absolute inset-0 h-full w-full object-cover"
+            className={`absolute inset-0 h-full w-full object-cover ${
+              mirrorPreview ? 'scale-x-[-1]' : ''
+            }`}
             data-testid="sensor-webcam-video"
           />
         )}
@@ -337,29 +354,67 @@ export function SensorCctvHud({
           </>
         )}
 
-        {/* Top-left HUD readout */}
-        <div
-          className="font-mono-tabular absolute left-2 top-2 rounded border px-2 py-1 text-[0.6875rem] font-semibold leading-tight text-slate-100 sm:text-xs"
-          style={{
-            backgroundColor: 'rgba(10, 13, 16, 0.88)',
-            borderColor: '#263040',
-          }}
-          data-testid="sensor-hud-top-left"
-        >
-          <span className="text-emerald-400">PEOPLE COUNTING</span> | IN: {boardedCount} | OUT: {alightedCount} | ONBOARD: {occupancy}/{maxCapacity}
+        {/* Top HUD readout row (flex-wrap prevents mobile collision) */}
+        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1">
+          <div
+            className="font-mono-tabular rounded border px-2 py-1 text-[0.6875rem] font-semibold leading-tight text-slate-100 sm:text-xs"
+            style={{
+              backgroundColor: 'rgba(10, 13, 16, 0.88)',
+              borderColor: '#263040',
+            }}
+            data-testid="sensor-hud-top-left"
+          >
+            <span className="text-emerald-400">PEOPLE COUNTING</span> | IN: {boardedCount} | OUT: {alightedCount} | ONBOARD: {occupancy}/{maxCapacity}
+          </div>
+
+          <div
+            className="font-mono-tabular rounded border px-2 py-1 text-[0.6875rem] font-semibold leading-tight text-slate-100 sm:text-xs"
+            style={{
+              backgroundColor: 'rgba(10, 13, 16, 0.88)',
+              borderColor: '#263040',
+            }}
+            data-testid="sensor-hud-top-right"
+          >
+            CAM-01 | {fps} FPS | {speedLabel}
+          </div>
         </div>
 
-        {/* Top-right HUD readout */}
-        <div
-          className="font-mono-tabular absolute right-2 top-2 rounded border px-2 py-1 text-[0.6875rem] font-semibold leading-tight text-slate-100 sm:text-xs"
-          style={{
-            backgroundColor: 'rgba(10, 13, 16, 0.88)',
-            borderColor: '#263040',
-          }}
-          data-testid="sensor-hud-top-right"
-        >
-          CAM-01 | {fps} FPS | {speedLabel}
-        </div>
+        {/* Center webcam status / gesture-start overlays */}
+        {cameraMode === 'webcam' && cameraState === 'requesting' && (
+          <div
+            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+            data-testid="camera-starting-overlay"
+          >
+            <span
+              className="font-mono-tabular rounded-full border px-3 py-1.5 text-xs font-bold text-amber-300"
+              style={{
+                backgroundColor: 'rgba(10, 13, 16, 0.88)',
+                borderColor: '#F59E0B',
+              }}
+            >
+              Starting Bus Cam...
+            </span>
+          </div>
+        )}
+
+        {cameraMode === 'webcam' && cameraState === 'needs-gesture' && (
+          <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+            <button
+              type="button"
+              onClick={onTapStartCamera}
+              className="touch-target inline-flex items-center gap-2 rounded-xl border-2 px-4 py-2.5 text-sm font-bold shadow-lg"
+              style={{
+                backgroundColor: 'var(--grab-bar-yellow)',
+                borderColor: '#FFFFFF',
+                color: '#0B0E11',
+              }}
+              data-testid="tap-start-camera-btn"
+            >
+              <Play className="size-4" aria-hidden="true" />
+              Tap to Start Bus Cam
+            </button>
+          </div>
+        )}
 
         {isIndoorSafeguardActive && (
           <div
@@ -371,6 +426,51 @@ export function SensorCctvHud({
             }}
           >
             GPS Speed Only (Indoor)
+          </div>
+        )}
+
+        {/* Bottom-right live camera AI badge & quick lens flip */}
+        {cameraMode === 'webcam' && cameraState === 'live' && (
+          <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+            <span
+              className="font-mono-tabular rounded border px-2 py-0.5 text-[0.6875rem] font-bold"
+              data-testid="camera-ai-status"
+              style={{
+                backgroundColor: 'rgba(10, 13, 16, 0.88)',
+                borderColor:
+                  detectorStatus === 'ready'
+                    ? '#10B981'
+                    : detectorStatus === 'loading'
+                      ? '#F59E0B'
+                      : '#64748B',
+                color:
+                  detectorStatus === 'ready'
+                    ? '#34D399'
+                    : detectorStatus === 'loading'
+                      ? '#FBBF24'
+                      : '#CBD5E1',
+              }}
+            >
+              {detectorStatus === 'ready'
+                ? 'AI COUNTING'
+                : detectorStatus === 'loading'
+                  ? 'LOADING AI...'
+                  : 'MANUAL ONLY'}
+            </span>
+            {onSwitchCamera && (
+              <button
+                type="button"
+                onClick={onSwitchCamera}
+                aria-label="Quick switch camera lens"
+                className="touch-target inline-flex items-center justify-center rounded-md border p-1 text-slate-100"
+                style={{
+                  backgroundColor: 'rgba(10, 13, 16, 0.88)',
+                  borderColor: '#334155',
+                }}
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+              </button>
+            )}
           </div>
         )}
       </div>

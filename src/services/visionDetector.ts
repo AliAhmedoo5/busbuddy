@@ -1,9 +1,47 @@
 import type { CentroidDetection } from '../domain/doorwayCounter';
 
 export const INFERENCE_WIDTH = 320;
-export const INFERENCE_HEIGHT = 240;
+export const INFERENCE_HEIGHT = 180;
 export const INFERENCE_INTERVAL_MS = 110; // ~9 Hz
 export const HUD_RENDER_INTERVAL_MS = 33; // ~30 fps
+
+export interface CropRect {
+  sx: number;
+  sy: number;
+  sw: number;
+  sh: number;
+}
+
+export function computeObjectCoverCrop(
+  srcW: number,
+  srcH: number,
+  targetAspect: number = INFERENCE_WIDTH / INFERENCE_HEIGHT
+): CropRect {
+  if (srcW <= 0 || srcH <= 0 || targetAspect <= 0) {
+    return { sx: 0, sy: 0, sw: Math.max(0, srcW), sh: Math.max(0, srcH) };
+  }
+  const srcAspect = srcW / srcH;
+  if (Math.abs(srcAspect - targetAspect) < 0.0001) {
+    return { sx: 0, sy: 0, sw: srcW, sh: srcH };
+  }
+  if (srcAspect > targetAspect) {
+    const sw = srcH * targetAspect;
+    return { sx: (srcW - sw) / 2, sy: 0, sw, sh: srcH };
+  }
+  const sh = srcW / targetAspect;
+  return { sx: 0, sy: (srcH - sh) / 2, sw: srcW, sh };
+}
+
+function getSourceDimensions(source: VisionSourceElement): { width: number; height: number } {
+  if (typeof HTMLVideoElement !== 'undefined' && source instanceof HTMLVideoElement) {
+    return { width: source.videoWidth, height: source.videoHeight };
+  }
+  if (typeof HTMLImageElement !== 'undefined' && source instanceof HTMLImageElement) {
+    return { width: source.naturalWidth || source.width, height: source.naturalHeight || source.height };
+  }
+  const el = source as { width?: number; height?: number };
+  return { width: el.width ?? 0, height: el.height ?? 0 };
+}
 
 export interface DetectedPersonBox extends CentroidDetection {
   x: number;
@@ -36,7 +74,10 @@ interface RawCocoPrediction {
 function drawToOffscreenBuffer(
   source: VisionSourceElement,
   canvas: HTMLCanvasElement
-): HTMLCanvasElement {
+): HTMLCanvasElement | null {
+  const { width: srcW, height: srcH } = getSourceDimensions(source);
+  if (srcW <= 0 || srcH <= 0) return null;
+
   canvas.width = INFERENCE_WIDTH;
   canvas.height = INFERENCE_HEIGHT;
   let ctx: CanvasRenderingContext2D | null = null;
@@ -46,8 +87,13 @@ function drawToOffscreenBuffer(
     ctx = null;
   }
   if (ctx) {
+    const { sx, sy, sw, sh } = computeObjectCoverCrop(
+      srcW,
+      srcH,
+      INFERENCE_WIDTH / INFERENCE_HEIGHT
+    );
     ctx.clearRect(0, 0, INFERENCE_WIDTH, INFERENCE_HEIGHT);
-    ctx.drawImage(source, 0, 0, INFERENCE_WIDTH, INFERENCE_HEIGHT);
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, INFERENCE_WIDTH, INFERENCE_HEIGHT);
   }
   return canvas;
 }
@@ -86,9 +132,13 @@ export function createLazyCocoSsdLoader(): PersonDetectorLoader {
         import('@tensorflow-models/coco-ssd'),
       ]);
 
+      let webglOk = false;
       try {
-        await tf.setBackend('webgl');
+        webglOk = await tf.setBackend('webgl');
       } catch {
+        webglOk = false;
+      }
+      if (!webglOk) {
         await tf.setBackend('cpu');
       }
       await tf.ready();
@@ -99,9 +149,19 @@ export function createLazyCocoSsdLoader(): PersonDetectorLoader {
 
       return {
         async detect(input, options) {
+          if (
+            typeof HTMLVideoElement !== 'undefined' &&
+            input instanceof HTMLVideoElement &&
+            (input.readyState < 2 || input.videoWidth === 0 || input.videoHeight === 0)
+          ) {
+            return [];
+          }
           const target = offscreenCanvas
             ? drawToOffscreenBuffer(input, offscreenCanvas)
             : input;
+          if (!target) {
+            return [];
+          }
           const raw = await model.detect(
             target,
             options?.maxNumBoxes ?? 20,

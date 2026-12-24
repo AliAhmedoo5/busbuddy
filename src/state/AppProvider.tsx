@@ -120,8 +120,9 @@ const DEFAULT_WEATHER_STATE: WeatherState = {
 };
 
 function normalizePath(pathname: string): AppView {
-  if (pathname === '/sensor' || pathname === '/control' || pathname === '/demo') {
-    return pathname;
+  const clean = pathname.replace(/\/+$/, '') || '/';
+  if (clean === '/sensor' || clean === '/control' || clean === '/demo') {
+    return clean;
   }
   return '/';
 }

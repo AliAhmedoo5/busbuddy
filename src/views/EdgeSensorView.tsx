@@ -60,8 +60,10 @@ import { CrowdTierBadge } from '../components/CrowdTierBadge';
 import {
   SensorCctvHud,
   type CameraInputMode,
+  type CameraStreamState,
+  type DetectorStatus,
 } from '../components/SensorCctvHud';
-import { useApp } from '../state/AppProvider';
+import { useApp, type MediaDevicesLike } from '../state/AppProvider';
 
 export interface EdgeSensorViewProps {
   embedded?: boolean;
@@ -87,18 +89,83 @@ function readQueryDefaults(): {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
   const rawRoute = params.get('route');
-  const busId = params.get('bus') ?? undefined;
+  const rawBus = params.get('bus')?.trim().toUpperCase().slice(0, 32);
+  const busId = rawBus && rawBus.length > 0 ? rawBus : undefined;
+  const normalizedRoute = rawRoute?.trim().toUpperCase();
   const routeId =
-    rawRoute && rawRoute in CORRIDORS
-      ? (rawRoute as CorridorId)
+    normalizedRoute && normalizedRoute in CORRIDORS
+      ? (normalizedRoute as CorridorId)
       : inferRouteFromBusId(busId);
   const rawDir = params.get('dir');
   const direction =
     rawDir === 'outbound' || rawDir === 'inbound' ? rawDir : undefined;
   const camParam = params.get('cam');
   const camMode: CameraInputMode | undefined =
-    camParam === 'live' ? 'webcam' : undefined;
+    camParam?.toLowerCase() === 'live' ? 'webcam' : undefined;
   return { busId, routeId, direction, camMode };
+}
+
+function getErrorName(err: unknown): string {
+  if (err && typeof err === 'object' && 'name' in err && typeof err.name === 'string') {
+    return err.name;
+  }
+  return '';
+}
+
+function formatCameraError(err: unknown): string {
+  const name = getErrorName(err);
+  const rawMsg = err instanceof Error && err.message ? err.message : '';
+
+  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
+    return `${rawMsg || 'Camera permission denied.'} Allow camera access in browser settings, then tap Retry Camera.`;
+  }
+  if (name === 'NotReadableError' || name === 'AbortError') {
+    return `${rawMsg || 'Camera is busy or still closing from the QR scanner.'} Tap Retry Camera to reopen.`;
+  }
+  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
+    return `${rawMsg || 'No camera found on this device.'} Switch to Simulated Doorway or use Stage Overrides.`;
+  }
+  return `${rawMsg || 'Camera could not be started.'} Switch back to Simulated Doorway or use Stage Overrides.`;
+}
+
+function waitMs(ms: number): Promise<void> {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+async function acquireCameraStream(
+  provider: MediaDevicesLike,
+  facingMode: 'environment' | 'user'
+): Promise<MediaStream> {
+  const primary: MediaStreamConstraints = {
+    video: {
+      facingMode,
+      width: { ideal: 640 },
+      height: { ideal: 360 },
+    },
+    audio: false,
+  };
+
+  try {
+    return await provider.getUserMedia(primary);
+  } catch (err) {
+    const name = getErrorName(err);
+    if (name === 'NotReadableError' || name === 'AbortError') {
+      await waitMs(450);
+      return await provider.getUserMedia(primary);
+    }
+    if (name === 'OverconstrainedError' || name === 'NotFoundError') {
+      try {
+        return await provider.getUserMedia({ video: { facingMode }, audio: false });
+      } catch (fallbackErr) {
+        const fallbackName = getErrorName(fallbackErr);
+        if (fallbackName === 'OverconstrainedError' || fallbackName === 'NotFoundError') {
+          return await provider.getUserMedia({ video: true, audio: false });
+        }
+        throw fallbackErr;
+      }
+    }
+    throw err;
+  }
 }
 
 function defaultBusIdForRoute(routeId: CorridorId): string {
@@ -163,16 +230,24 @@ export function EdgeSensorView({
   const [fps, setFps] = useState<number>(30);
 
   const [modelLoading, setModelLoading] = useState<boolean>(false);
+  const [detectorStatus, setDetectorStatus] = useState<DetectorStatus>('idle');
+  const [cameraState, setCameraState] = useState<CameraStreamState>('idle');
   const [cameraError, setCameraError] = useState<string | null>(null);
+  const [modelError, setModelError] = useState<string | null>(null);
+  const [cameraRetryNonce, setCameraRetryNonce] = useState<number>(0);
+  const [modelRetryNonce, setModelRetryNonce] = useState<number>(0);
   const [detections, setDetections] = useState<DetectedPersonBox[]>([]);
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploadedMediaType, setUploadedMediaType] = useState<'image' | 'video' | null>(null);
 
+  const storeRef = useRef(store);
+  storeRef.current = store;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedVideoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedImageRef = useRef<HTMLImageElement | null>(null);
   const detectorRef = useRef<PersonDetector | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const prevGpsRef = useRef<GpsReading | null>(null);
   const lastPinnedPosRef = useRef<{ lat: number; lng: number }>({
     lat: startBus?.lat ?? 24.8601,
@@ -205,7 +280,7 @@ export function EdgeSensorView({
 
   const publisherRef = useRef(
     createTelemetryPublisher({
-      publish: (packet) => store.publishBus(packet),
+      publish: (packet) => storeRef.current.publishBus(packet),
       heartbeatMs: 3000,
       minBurstIntervalMs: 1000,
     })
@@ -230,12 +305,21 @@ export function EdgeSensorView({
   }, []);
 
   const ensureDetectorLoaded = useCallback(async (): Promise<PersonDetector> => {
-    if (detectorRef.current) return detectorRef.current;
+    if (detectorRef.current) {
+      setDetectorStatus('ready');
+      return detectorRef.current;
+    }
     setModelLoading(true);
+    setDetectorStatus('loading');
     try {
       const detector = await personDetectorLoader();
       detectorRef.current = detector;
+      setDetectorStatus('ready');
+      setModelError(null);
       return detector;
+    } catch (err) {
+      setDetectorStatus('error');
+      throw err;
     } finally {
       setModelLoading(false);
     }
@@ -381,10 +465,21 @@ export function EdgeSensorView({
     return () => clearInterval(interval);
   }, [cameraMode, ingestDetections]);
 
-  // My Webcam mode: lazy-load COCO-SSD, open getUserMedia, run ~8-10 Hz inference
+  // Immediate Pairing Room presence publish when landing on /sensor with a room or live cam starts
+  // (Skip when embedded in /demo so the laptop doesn't falsely appear as a connected phone in QrPairingModal)
+  useEffect(() => {
+    if (embedded) return;
+    if (!roomId && cameraState !== 'live') return;
+    const now = Date.now();
+    const sent = publisherRef.current.publishNow(buildPacketRef.current(now), now);
+    if (sent) setLastPublishedAt(now);
+  }, [embedded, roomId, store, cameraState]);
+
+  // My Webcam mode: start camera stream immediately & load COCO-SSD in parallel
   useEffect(() => {
     if (cameraMode !== 'webcam') {
       stopWebcamStream();
+      setCameraState('idle');
       return;
     }
 
@@ -394,37 +489,83 @@ export function EdgeSensorView({
 
     setCameraError(null);
     setDetections([]);
+    setCameraState('requesting');
 
-    const startWebcam = async () => {
+    const startCameraStream = async () => {
       if (!mediaDevicesProvider || typeof mediaDevicesProvider.getUserMedia !== 'function') {
         if (!cancelled) {
-          setCameraError('Webcam API is unavailable in this browser. Switch to Simulated Doorway or use Stage Overrides.');
+          const isInsecure =
+            typeof window !== 'undefined' && window.isSecureContext === false;
+          setCameraState('error');
+          setCameraError(
+            isInsecure
+              ? 'Mobile browsers require HTTPS to open the camera. Open this page via HTTPS (Vercel or tunnel URL) or use Simulated Doorway.'
+              : 'Webcam API is unavailable in this browser. Switch to Simulated Doorway or use Stage Overrides.'
+          );
         }
         return;
       }
 
       try {
-        const detector = await ensureDetectorLoaded();
-        if (cancelled) return;
-
-        const stream = await mediaDevicesProvider.getUserMedia({
-          video: {
-            facingMode,
-            width: { ideal: 640 },
-            height: { ideal: 360 },
-          },
-          audio: false,
-        });
+        const stream = await acquireCameraStream(mediaDevicesProvider, facingMode);
         if (cancelled) {
-          stream.getTracks().forEach((t) => t.stop());
+          if (stream && typeof stream.getTracks === 'function') {
+            stream.getTracks().forEach((t) => t.stop());
+          }
           return;
         }
 
-        streamRef.current = stream;
-        if (videoRef.current) {
-          videoRef.current.srcObject = stream;
-          videoRef.current.play?.().catch(() => {});
+        if (stream && typeof stream.getTracks === 'function') {
+          streamRef.current = stream;
+          for (const track of stream.getTracks()) {
+            if ('onended' in track) {
+              track.onended = () => {
+                if (!cancelled && document.visibilityState === 'visible') {
+                  setCameraState('error');
+                  setCameraError(
+                    'Camera stream stopped. Tap Retry Camera to resume live doorway counting.'
+                  );
+                }
+              };
+            }
+          }
         }
+
+        const videoEl = videoRef.current;
+        if (videoEl) {
+          if (stream) {
+            videoEl.srcObject = stream;
+          }
+          try {
+            const playResult = videoEl.play?.();
+            if (playResult && typeof playResult.then === 'function') {
+              await playResult;
+            }
+            if (!cancelled) setCameraState('live');
+          } catch (playErr) {
+            if (!cancelled) {
+              if (getErrorName(playErr) === 'NotAllowedError') {
+                setCameraState('needs-gesture');
+              } else {
+                setCameraState('live');
+              }
+            }
+          }
+        } else if (!cancelled) {
+          setCameraState('live');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCameraState('error');
+          setCameraError(formatCameraError(err));
+        }
+      }
+    };
+
+    const startDetectorLoop = async () => {
+      try {
+        const detector = await ensureDetectorLoaded();
+        if (cancelled) return;
 
         inferTimer = setInterval(async () => {
           if (cancelled || inFlight || !videoRef.current) return;
@@ -436,7 +577,9 @@ export function EdgeSensorView({
             setDetections(boxes);
             ingestDetections(boxes, startedAt);
             const elapsed = Math.max(1, Date.now() - startedAt);
-            setFps(Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS)))));
+            setFps(
+              Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS))))
+            );
           } catch {
             // Skip transient frame error
           } finally {
@@ -448,22 +591,106 @@ export function EdgeSensorView({
           const message =
             err instanceof Error && err.message
               ? err.message
-              : 'Camera permission denied or on-device model failed to load.';
-          setCameraError(
-            `${message} You can switch back to Simulated Doorway or use Stage Overrides.`
+              : 'On-device model failed to load.';
+          setModelError(
+            `${message} Live preview and Stage Overrides still work; tap Retry AI or switch to Simulated Doorway.`
           );
         }
       }
     };
 
-    startWebcam();
+    void startCameraStream();
+    void startDetectorLoop();
 
     return () => {
       cancelled = true;
       if (inferTimer) clearInterval(inferTimer);
       stopWebcamStream();
     };
-  }, [cameraMode, ensureDetectorLoaded, facingMode, ingestDetections, mediaDevicesProvider, stopWebcamStream]);
+  }, [
+    cameraMode,
+    cameraRetryNonce,
+    ensureDetectorLoaded,
+    facingMode,
+    ingestDetections,
+    mediaDevicesProvider,
+    modelRetryNonce,
+    stopWebcamStream,
+  ]);
+
+  // Keep mobile screen awake while live camera is running and recover on visibility return
+  useEffect(() => {
+    if (cameraMode !== 'webcam') return;
+
+    let disposed = false;
+
+    const releaseWakeLock = async () => {
+      const lock = wakeLockRef.current;
+      wakeLockRef.current = null;
+      if (lock) {
+        try {
+          await lock.release();
+        } catch {
+          // Ignore release failures
+        }
+      }
+    };
+
+    const requestWakeLock = async () => {
+      if (disposed || cameraState !== 'live') return;
+      const wl = (
+        typeof navigator !== 'undefined'
+          ? (navigator as Navigator & {
+              wakeLock?: { request(type: 'screen'): Promise<{ release(): Promise<void> }> };
+            }).wakeLock
+          : undefined
+      );
+      if (!wl || typeof wl.request !== 'function' || wakeLockRef.current) return;
+      try {
+        const sentinel = await wl.request('screen');
+        if (disposed) {
+          await sentinel.release();
+        } else {
+          wakeLockRef.current = sentinel;
+        }
+      } catch {
+        // Wake lock is optional best-effort
+      }
+    };
+
+    if (cameraState === 'live') {
+      void requestWakeLock();
+    }
+
+    const onVisibilityChange = () => {
+      if (document.visibilityState !== 'visible') {
+        void releaseWakeLock();
+        return;
+      }
+      const stream = streamRef.current;
+      const hasEndedTrack =
+        stream &&
+        typeof stream.getTracks === 'function' &&
+        stream.getTracks().some((t) => t.readyState === 'ended');
+      if (hasEndedTrack) {
+        setCameraRetryNonce((n) => n + 1);
+        return;
+      }
+      if (videoRef.current?.paused && videoRef.current.srcObject) {
+        videoRef.current.play?.().catch(() => {
+          setCameraState('needs-gesture');
+        });
+      }
+      void requestWakeLock();
+    };
+
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    return () => {
+      disposed = true;
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      void releaseWakeLock();
+    };
+  }, [cameraMode, cameraState]);
 
   // Uploaded Video mode: ~8-10 Hz inference loop
   useEffect(() => {
@@ -718,6 +945,36 @@ export function EdgeSensorView({
     setSimActors([]);
   };
 
+  const handleTapStartCamera = () => {
+    const videoEl = videoRef.current;
+    if (videoEl?.srcObject) {
+      const playResult = videoEl.play?.();
+      if (playResult && typeof playResult.then === 'function') {
+        playResult
+          .then(() => setCameraState('live'))
+          .catch((err) => {
+            setCameraState('error');
+            setCameraError(formatCameraError(err));
+          });
+      } else {
+        setCameraState('live');
+      }
+      return;
+    }
+    setCameraError(null);
+    setCameraRetryNonce((n) => n + 1);
+  };
+
+  const handleRetryCamera = () => {
+    setCameraError(null);
+    setCameraRetryNonce((n) => n + 1);
+  };
+
+  const handleRetryAi = () => {
+    setModelError(null);
+    setModelRetryNonce((n) => n + 1);
+  };
+
   const handleStageOverride = (delta: number | 'reset') => {
     if (delta === 'reset') {
       counterRef.current.reset();
@@ -790,55 +1047,8 @@ export function EdgeSensorView({
         </div>
       </div>
 
-      {/* Bus Identity Selector Row */}
-      <div className="surface-card grid grid-cols-1 gap-2 rounded-xl p-3 sm:grid-cols-3">
-        <label className="flex flex-col gap-1 text-xs font-semibold">
-          <span style={{ color: 'var(--text-secondary)' }}>Corridor</span>
-          <select
-            value={routeId}
-            onChange={(e) => handleRouteChange(e.target.value as CorridorId)}
-            aria-label="Corridor"
-            className="touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
-          >
-            {CORRIDOR_LIST.map((c) => (
-              <option key={c.id} value={c.id}>
-                {c.shortName} — {c.name}
-              </option>
-            ))}
-          </select>
-        </label>
-
-        <label className="flex flex-col gap-1 text-xs font-semibold">
-          <span style={{ color: 'var(--text-secondary)' }}>Bus ID</span>
-          <input
-            type="text"
-            value={busId}
-            onChange={(e) => setBusId(e.target.value.trim() || defaultBusIdForRoute(routeId))}
-            aria-label="Bus ID"
-            className="font-mono-tabular touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
-          />
-        </label>
-
-        <label className="flex flex-col gap-1 text-xs font-semibold">
-          <span style={{ color: 'var(--text-secondary)' }}>Direction</span>
-          <select
-            value={direction}
-            onChange={(e) => handleDirectionChange(e.target.value as Direction)}
-            aria-label="Direction"
-            className="touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
-          >
-            <option value="outbound">
-              Outbound → {corridor.outboundTerminal}
-            </option>
-            <option value="inbound">
-              Inbound → {corridor.inboundTerminal}
-            </option>
-          </select>
-        </label>
-      </div>
-
-      {/* Inline Camera / Model Recovery Notice */}
-      {cameraError && (
+      {/* Inline Camera / Model Recovery Notice (single combined alert banner) */}
+      {(cameraError || modelError) && (
         <div
           role="alert"
           className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs sm:text-sm"
@@ -850,27 +1060,58 @@ export function EdgeSensorView({
         >
           <span className="inline-flex items-center gap-2 font-medium">
             <AlertTriangle className="size-4 shrink-0 text-red-400" aria-hidden="true" />
-            {cameraError}
+            <span>{[cameraError, modelError].filter(Boolean).join(' • ')}</span>
           </span>
-          <button
-            type="button"
-            onClick={() => {
-              setCameraError(null);
-              setCameraMode('simulated');
-            }}
-            className="touch-target rounded-lg border px-3 py-1.5 text-xs font-bold"
-            style={{
-              backgroundColor: 'var(--grab-bar-yellow)',
-              borderColor: 'var(--grab-bar-yellow)',
-              color: '#0B0E11',
-            }}
-          >
-            Switch to Simulated Doorway
-          </button>
+          <div className="flex flex-wrap items-center gap-1.5">
+            {cameraError && (
+              <button
+                type="button"
+                onClick={handleRetryCamera}
+                className="touch-target rounded-lg border px-3 py-1.5 text-xs font-bold"
+                style={{
+                  backgroundColor: 'var(--surface-interactive)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Retry Camera
+              </button>
+            )}
+            {modelError && (
+              <button
+                type="button"
+                onClick={handleRetryAi}
+                className="touch-target rounded-lg border px-3 py-1.5 text-xs font-bold"
+                style={{
+                  backgroundColor: 'var(--surface-interactive)',
+                  borderColor: 'var(--border-hairline)',
+                  color: 'var(--text-primary)',
+                }}
+              >
+                Retry AI
+              </button>
+            )}
+            <button
+              type="button"
+              onClick={() => {
+                setCameraError(null);
+                setModelError(null);
+                setCameraMode('simulated');
+              }}
+              className="touch-target rounded-lg border px-3 py-1.5 text-xs font-bold"
+              style={{
+                backgroundColor: 'var(--grab-bar-yellow)',
+                borderColor: 'var(--grab-bar-yellow)',
+                color: '#0B0E11',
+              }}
+            >
+              Switch to Simulated Doorway
+            </button>
+          </div>
         </div>
       )}
 
-      {/* Always-Dark CCTV HUD */}
+      {/* Always-Dark CCTV HUD (positioned above-the-fold for mobile QR scans) */}
       <SensorCctvHud
         busId={busId}
         nearestStopName={replayState.nearestStopName}
@@ -884,6 +1125,13 @@ export function EdgeSensorView({
         orientation={orientation}
         swapInOut={swapInOut}
         cameraMode={cameraMode}
+        cameraState={cameraState}
+        detectorStatus={detectorStatus}
+        mirrorPreview={facingMode === 'user'}
+        onTapStartCamera={handleTapStartCamera}
+        onSwitchCamera={() =>
+          setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
+        }
         actors={simActors}
         detections={detections}
         videoRef={videoRef}
@@ -897,7 +1145,7 @@ export function EdgeSensorView({
 
       {modelLoading && (
         <p className="font-mono-tabular text-xs font-semibold text-amber-400" aria-live="polite">
-          Loading on-device COCO-SSD detector (320×240 offscreen buffer)...
+          Loading on-device COCO-SSD detector (320×180 16:9 offscreen buffer)...
         </p>
       )}
 
@@ -923,6 +1171,7 @@ export function EdgeSensorView({
             aria-selected={cameraMode === 'simulated'}
             onClick={() => {
               setCameraError(null);
+              setModelError(null);
               setCameraMode('simulated');
             }}
             className="touch-target rounded-lg border px-2 py-2 text-xs font-semibold sm:text-sm"
@@ -967,6 +1216,7 @@ export function EdgeSensorView({
             aria-selected={cameraMode === 'upload'}
             onClick={() => {
               setCameraError(null);
+              setModelError(null);
               setCameraMode('upload');
             }}
             className="touch-target inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold sm:text-sm"
@@ -1046,7 +1296,7 @@ export function EdgeSensorView({
         {cameraMode === 'webcam' && (
           <div className="flex flex-wrap items-center justify-between gap-2">
             <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Active lens: <strong className="uppercase">{facingMode === 'environment' ? 'Rear' : 'Front'}</strong> • 320×240 local inference
+              Active lens: <strong className="uppercase">{facingMode === 'environment' ? 'Rear' : 'Front'}</strong> • 320×180 (16:9) local inference
             </span>
             <button
               type="button"
@@ -1100,6 +1350,54 @@ export function EdgeSensorView({
             Swap IN/OUT {swapInOut ? '(Swapped)' : ''}
           </button>
         </div>
+      </div>
+
+      {/* Bus Identity Selector Row */}
+      <div className="surface-card grid grid-cols-1 gap-2 rounded-xl p-3 sm:grid-cols-3">
+        <label className="flex flex-col gap-1 text-xs font-semibold">
+          <span style={{ color: 'var(--text-secondary)' }}>Corridor</span>
+          <select
+            value={routeId}
+            onChange={(e) => handleRouteChange(e.target.value as CorridorId)}
+            aria-label="Corridor"
+            className="touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
+          >
+            {CORRIDOR_LIST.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.shortName} — {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+
+        <label className="flex flex-col gap-1 text-xs font-semibold">
+          <span style={{ color: 'var(--text-secondary)' }}>Bus ID</span>
+          <input
+            type="text"
+            maxLength={32}
+            value={busId}
+            onChange={(e) => setBusId(e.target.value.trim().slice(0, 32) || defaultBusIdForRoute(routeId))}
+            aria-label="Bus ID"
+            className="font-mono-tabular touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
+          />
+        </label>
+
+        <label className="flex flex-col gap-1 text-xs font-semibold">
+          <span style={{ color: 'var(--text-secondary)' }}>Direction</span>
+          <select
+            value={direction}
+            onChange={(e) => handleDirectionChange(e.target.value as Direction)}
+            aria-label="Direction"
+            className="touch-target surface-interactive rounded-lg px-2.5 py-1.5 text-sm font-semibold"
+          >
+            <option value="outbound">
+              Outbound → {corridor.outboundTerminal}
+            </option>
+            <option value="inbound">
+              Inbound → {corridor.inboundTerminal}
+            </option>
+          </select>
+        </label>
       </div>
 
       {/* Speed & GPS Controls */}

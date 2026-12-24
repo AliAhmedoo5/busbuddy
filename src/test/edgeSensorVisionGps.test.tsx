@@ -422,4 +422,234 @@ describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
     expect(speed).toBeLessThanOrEqual(32);
     store.dispose();
   });
+
+  it('attaches live camera preview immediately while COCO-SSD is still loading', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    // Never resolves during this test
+    const loader = vi.fn<PersonDetectorLoader>(() => new Promise(() => {}));
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('camera-ai-status')).toHaveTextContent('LOADING AI...');
+    });
+    expect(loader).toHaveBeenCalledTimes(1);
+    store.dispose();
+  });
+
+  it('falls back to { video: true, audio: false } on OverconstrainedError', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const overconstrained = new Error('Constraint not satisfied');
+    overconstrained.name = 'OverconstrainedError';
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(overconstrained)
+      .mockRejectedValueOnce(overconstrained)
+      .mockResolvedValueOnce(stream);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(getUserMedia).toHaveBeenLastCalledWith({ video: true, audio: false });
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+    store.dispose();
+  });
+
+  it('retries NotReadableError (QR scanner handoff) and supports manual Retry Camera', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const busyErr = new Error('Could not start video source');
+    busyErr.name = 'NotReadableError';
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(busyErr)
+      .mockResolvedValueOnce(stream);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(
+      () => {
+        expect(getUserMedia).toHaveBeenCalledTimes(2);
+        expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+      },
+      { timeout: 2500 }
+    );
+    store.dispose();
+  });
+
+  it('shows Retry Camera button after permission error and retries on click', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const denied = new Error('Permission denied');
+    denied.name = 'NotAllowedError';
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(denied)
+      .mockResolvedValueOnce(stream);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+    await screen.findByRole('alert');
+
+    await user.click(screen.getByRole('button', { name: 'Retry Camera' }));
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledTimes(2);
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+    store.dispose();
+  });
+
+  it('shows Tap to Start Bus Cam when video.play() is blocked by autoplay policy and resumes on tap', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    const autoplayBlocked = new Error('play() failed');
+    autoplayBlocked.name = 'NotAllowedError';
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(autoplayBlocked)
+      .mockResolvedValueOnce(undefined);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    const tapBtn = await screen.findByTestId('tap-start-camera-btn');
+    expect(tapBtn).toHaveTextContent('Tap to Start Bus Cam');
+
+    await user.click(tapBtn);
+    await waitFor(() => {
+      expect(screen.queryByTestId('tap-start-camera-btn')).not.toBeInTheDocument();
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+
+    playSpy.mockRestore();
+    store.dispose();
+  });
+
+  it('routes trailing-slash /sensor/?room=... to Edge Sensor and publishes live-sensor immediately', async () => {
+    window.history.replaceState({}, '', '/sensor/?room=KHI-4829&bus=r2-04&cam=LIVE');
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    expect(screen.getByTestId('sensor-view')).toBeInTheDocument();
+    expect(screen.getByLabelText('Bus ID')).toHaveValue('R2-04');
+    await waitFor(() => {
+      expect(store.getBus('R2-04')?.source).toBe('live-sensor');
+    });
+
+    window.history.replaceState({}, '', '/');
+    store.dispose();
+  });
 });

@@ -162,6 +162,7 @@ describe('Judge Split-Screen Demo (/demo) & QR Pairing Room modal (#08)', () => 
       <AppProvider
         initialPath="/sensor"
         firestoreTransport={transport}
+        personDetectorLoader={async () => ({ detect: async () => [] })}
         disableReplayInterval
       >
         <AppShell />
@@ -177,5 +178,59 @@ describe('Judge Split-Screen Demo (/demo) & QR Pairing Room modal (#08)', () => 
       'aria-selected',
       'true'
     );
+  });
+
+  it('warns on localhost/HTTP origin, allows custom HTTPS host, and shows live phone connection status', async () => {
+    const user = userEvent.setup();
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const r2 = store.getBus('R2-04')!;
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/demo"
+        firebaseConfig={null}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(
+      within(screen.getByTestId('demo-view')).getByRole('button', {
+        name: 'Pair Phone',
+      })
+    );
+
+    expect(screen.getByTestId('qr-origin-warning')).toHaveTextContent(
+      /Mobile Camera Needs HTTPS/i
+    );
+    expect(screen.getByTestId('qr-phone-status')).toHaveTextContent(
+      /Waiting for phone scan/i
+    );
+
+    const hostInput = screen.getByTestId('qr-custom-origin');
+    await user.clear(hostInput);
+    await user.type(hostInput, 'https://busbuddy-karachi.vercel.app');
+
+    expect(screen.queryByTestId('qr-origin-warning')).not.toBeInTheDocument();
+    expect(
+      (screen.getByTestId('qr-pairing-url') as HTMLInputElement).value
+    ).toContain('https://busbuddy-karachi.vercel.app/sensor?room=');
+
+    // Simulate a fresh live-sensor packet arriving for R2-04
+    store.publishBus({
+      ...r2,
+      source: 'live-sensor',
+      timestamp: Date.now(),
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('qr-phone-status')).toHaveTextContent(
+        /Phone Bus Cam Connected • Live/i
+      );
+    });
+
+    store.dispose();
   });
 });

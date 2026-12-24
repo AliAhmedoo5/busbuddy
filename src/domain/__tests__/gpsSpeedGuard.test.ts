@@ -77,4 +77,18 @@ describe('Real Device GPS Speed & Indoor Safeguard', () => {
     expect(result.speedKmh).toBe(22);
     expect(result.distanceFromCorridorKm).toBeGreaterThan(2);
   });
+
+  it('clamps extreme mobile GPS jumps to 150 km/h to satisfy Firestore security rules', () => {
+    const result = evaluateGpsReading(
+      { lat: baloch.lat, lng: baloch.lng, speedMs: 80, timestampMs: 20_000 },
+      null,
+      'R2',
+      'outbound',
+      { lat: baloch.lat, lng: baloch.lng }
+    );
+
+    expect(result.speedKmh).toBe(150);
+    expect(result.speedLabel).toBe('150 km/h');
+    expect(result.isAtRest).toBe(false);
+  });
 });

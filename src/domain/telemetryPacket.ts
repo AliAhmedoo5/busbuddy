@@ -12,7 +12,7 @@ export function serializeTelemetryPacket(packet: TelemetryPacket): string {
     destinationLabel: packet.destinationLabel,
     lat: Number(packet.lat.toFixed(5)),
     lng: Number(packet.lng.toFixed(5)),
-    speedKmh: Math.round(packet.speedKmh),
+    speedKmh: Math.min(150, Math.max(0, Math.round(packet.speedKmh))),
     gpsSource: packet.gpsSource,
     boardedCount: Math.max(0, Math.round(packet.boardedCount)),
     alightedCount: Math.max(0, Math.round(packet.alightedCount)),
