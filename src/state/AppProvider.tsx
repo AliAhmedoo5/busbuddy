@@ -9,6 +9,10 @@ import {
   type ReactNode,
 } from 'react';
 import type {
+  ChatRequestPayload,
+  ChatResponsePayload,
+} from '../domain/assistantEngine';
+import type {
   AppView,
   CommuterTab,
   ControlState,
@@ -73,6 +77,7 @@ export interface AppContextValue {
   navigate: (path: AppView) => void;
   weather: WeatherState;
   roadDistanceFetcher?: RoadDistanceFetcher;
+  chatFetcher?: (payload: ChatRequestPayload) => Promise<ChatResponsePayload>;
   personDetectorLoader: PersonDetectorLoader;
   mediaDevicesProvider?: MediaDevicesLike;
   geolocationProvider?: GeolocationLike;
@@ -129,6 +134,7 @@ export interface AppProviderProps {
   initialWeather?: WeatherState;
   weatherFetcher?: WeatherFetcher;
   roadDistanceFetcher?: RoadDistanceFetcher;
+  chatFetcher?: (payload: ChatRequestPayload) => Promise<ChatResponsePayload>;
   personDetectorLoader?: PersonDetectorLoader;
   mediaDevicesProvider?: MediaDevicesLike;
   geolocationProvider?: GeolocationLike;
@@ -148,6 +154,7 @@ export function AppProvider({
   initialWeather,
   weatherFetcher,
   roadDistanceFetcher,
+  chatFetcher,
   personDetectorLoader,
   mediaDevicesProvider,
   geolocationProvider,
@@ -383,6 +390,7 @@ export function AppProvider({
       navigate,
       weather,
       roadDistanceFetcher,
+      chatFetcher,
       personDetectorLoader: personDetectorLoader ?? defaultPersonDetectorLoader,
       mediaDevicesProvider:
         mediaDevicesProvider ??
@@ -430,6 +438,7 @@ export function AppProvider({
       navigate,
       weather,
       roadDistanceFetcher,
+      chatFetcher,
       personDetectorLoader,
       mediaDevicesProvider,
       geolocationProvider,

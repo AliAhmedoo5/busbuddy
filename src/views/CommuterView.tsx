@@ -1,5 +1,6 @@
 import { AtThisStopPanel } from '../components/AtThisStopPanel';
 import { CommuterSheet } from '../components/CommuterSheet';
+import { GeminiVoiceDock } from '../components/GeminiVoiceDock';
 import { KarachiMap } from '../components/KarachiMap';
 import { PlanTripPanel } from '../components/PlanTripPanel';
 import { useApp } from '../state/AppProvider';
@@ -141,6 +142,7 @@ export function CommuterView({ embedded = false }: CommuterViewProps) {
         </div>
 
         {commuterTab === 'stop' ? <AtThisStopPanel /> : <PlanTripPanel />}
+        <GeminiVoiceDock />
       </CommuterSheet>
     </div>
   );
