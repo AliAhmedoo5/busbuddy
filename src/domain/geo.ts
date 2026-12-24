@@ -1,5 +1,5 @@
-import { CORRIDORS, STOPS } from './catalog';
-import { CORRIDOR_LEG_POLYLINES } from './corridorGeometry';
+import { CORRIDORS, STOPS } from './catalog.js';
+import { CORRIDOR_LEG_POLYLINES } from './corridorGeometry.js';
 import type { CorridorId, Direction, LatLng } from './types';
 
 const EARTH_RADIUS_KM = 6371;

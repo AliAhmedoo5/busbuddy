@@ -1,18 +1,18 @@
-import { getArrivalsForStop } from './arrivals';
-import { CORRIDORS, CORRIDOR_LIST, LANDMARKS, STOPS } from './catalog';
-import { classifyCrowdTier } from './crowdTier';
-import { haversineKm } from './geo';
+import { getArrivalsForStop } from './arrivals.js';
+import { CORRIDORS, CORRIDOR_LIST, LANDMARKS, STOPS } from './catalog.js';
+import { classifyCrowdTier } from './crowdTier.js';
+import { haversineKm } from './geo.js';
 import {
   buildDynamicPlace,
   getAllPlaces,
   placeCoords,
   resolvePlace,
   type ResolvedPlace,
-} from './placeResolver';
-import { planTrip } from './routing';
+} from './placeResolver.js';
+import { planTrip } from './routing.js';
 import type { CorridorId, TelemetryPacket, WeatherState } from './types';
-import { computeVerdict } from './verdict';
-import { calculateFairRickshaw } from '../services/rickshaw';
+import { computeVerdict } from './verdict.js';
+import { calculateFairRickshaw } from '../services/rickshaw.js';
 
 export type AssistantLanguage = 'en' | 'ur-roman' | 'ur';
 

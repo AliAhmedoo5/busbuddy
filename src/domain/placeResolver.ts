@@ -1,5 +1,5 @@
-import { LANDMARKS, STOPS } from './catalog';
-import { haversineKm } from './geo';
+import { LANDMARKS, STOPS } from './catalog.js';
+import { haversineKm } from './geo.js';
 import type { LatLng, Stop } from './types';
 
 export interface ResolvedPlace {

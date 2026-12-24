@@ -1,4 +1,4 @@
-import { haversineKm } from '../domain/geo';
+import { haversineKm } from '../domain/geo.js';
 import type { FairRickshawEstimate, LatLng } from '../domain/types';
 
 const PKT_OFFSET_MS = 5 * 60 * 60 * 1000;

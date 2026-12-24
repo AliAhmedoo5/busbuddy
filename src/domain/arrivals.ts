@@ -1,12 +1,12 @@
-import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog';
-import { classifyCrowdTier } from './crowdTier';
-import { isKarachiPeakHour } from '../services/rickshaw';
+import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog.js';
+import { classifyCrowdTier } from './crowdTier.js';
+import { isKarachiPeakHour } from '../services/rickshaw.js';
 import {
   getCorridorPolyline,
   haversineMeters,
   projectOntoPolyline,
   remainingDistanceToStopKm,
-} from './geo';
+} from './geo.js';
 import type {
   ArrivalItem,
   CorridorId,

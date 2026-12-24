@@ -10,8 +10,8 @@ import {
   type ChatRequestPayload,
   type ChatResponsePayload,
   type ExtractedAssistantAction,
-} from '../domain/assistantEngine';
-import { createInitialFleetPackets } from '../store/fleetReplay';
+} from '../domain/assistantEngine.js';
+import { createInitialFleetPackets } from '../store/fleetReplay.js';
 
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_MAX_OUTPUT_TOKENS = 120;

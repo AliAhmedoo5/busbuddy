@@ -1,5 +1,5 @@
 import type { CrowdTierInfo, FleetType } from './types';
-import { FLEET_SPECS } from './catalog';
+import { FLEET_SPECS } from './catalog.js';
 
 export function classifyCrowdTier(
   occupancy: number,

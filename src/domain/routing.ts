@@ -1,10 +1,10 @@
-import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog';
-import { getArrivalsForStop } from './arrivals';
-import { classifyCrowdTier, worstCrowdTier } from './crowdTier';
-import { calculateBusLegFarePkr, calculateFeederLeg } from './fares';
-import { distanceBetweenStopsOnCorridorKm } from './geo';
-import { resolvePlace, type ResolvedPlace } from './placeResolver';
-import { isKarachiPeakHour } from '../services/rickshaw';
+import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog.js';
+import { getArrivalsForStop } from './arrivals.js';
+import { classifyCrowdTier, worstCrowdTier } from './crowdTier.js';
+import { calculateBusLegFarePkr, calculateFeederLeg } from './fares.js';
+import { distanceBetweenStopsOnCorridorKm } from './geo.js';
+import { resolvePlace, type ResolvedPlace } from './placeResolver.js';
+import { isKarachiPeakHour } from '../services/rickshaw.js';
 import type {
   BusLeg,
   CorridorId,

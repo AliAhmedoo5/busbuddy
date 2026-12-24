@@ -1,11 +1,11 @@
-import { CORRIDORS, FLEET_SPECS } from '../domain/catalog';
+import { CORRIDORS, FLEET_SPECS } from '../domain/catalog.js';
 import {
   getCorridorPolyline,
   interpolateAlongPolyline,
   polylineLengthKm,
   projectOntoPolyline,
   stopDistanceFromStartKm,
-} from '../domain/geo';
+} from '../domain/geo.js';
 import type { CorridorId, Direction, TelemetryPacket, TelemetryStore } from '../domain/types';
 
 export interface ReplaySeed {

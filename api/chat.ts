@@ -2,7 +2,7 @@ import {
   handleNodeChatRequest,
   type NodeLikeRequest,
   type NodeLikeResponse,
-} from '../src/server/chatHandler';
+} from '../src/server/chatHandler.js';
 
 export default async function handler(
   req: NodeLikeRequest,
