@@ -1,0 +1,389 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0" name="viewport"/>
+<title>BusBuddy KARACHI — Judge Split-Screen Demo</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "surface-container-lowest": "#0b0e11",
+            "on-secondary-fixed": "#410005",
+            "surface-tint": "#63de90",
+            "surface": "#111417",
+            "surface-dim": "#111417",
+            "surface-container-low": "#191c1f",
+            "on-error-container": "#ffdad6",
+            "on-secondary": "#68000e",
+            "tertiary-fixed": "#ffddb8",
+            "on-tertiary": "#472a00",
+            "inverse-surface": "#e1e2e7",
+            "background": "#111417",
+            "surface-container": "#1d2023",
+            "on-primary": "#00391b",
+            "inverse-primary": "#006d3a",
+            "secondary": "#ffb3af",
+            "on-secondary-container": "#ffc7c4",
+            "outline-variant": "#3e4a3f",
+            "on-tertiary-fixed-variant": "#653e00",
+            "tertiary-fixed-dim": "#ffb95f",
+            "primary-container": "#1da55e",
+            "error": "#ffb4ab",
+            "on-primary-container": "#003117",
+            "on-primary-fixed-variant": "#00522a",
+            "on-surface-variant": "#bccabc",
+            "secondary-fixed": "#ffdad7",
+            "primary": "#63de90",
+            "secondary-fixed-dim": "#ffb3af",
+            "error-container": "#93000a",
+            "surface-container-high": "#272a2e",
+            "inverse-on-surface": "#2e3134",
+            "on-background": "#e1e2e7",
+            "primary-fixed-dim": "#63de90",
+            "secondary-container": "#bb0021",
+            "tertiary": "#ffb95f",
+            "on-secondary-fixed-variant": "#930017",
+            "outline": "#879488",
+            "surface-container-highest": "#323538",
+            "surface-variant": "#323538",
+            "on-primary-fixed": "#00210e",
+            "surface-bright": "#37393d",
+            "on-surface": "#e1e2e7",
+            "on-tertiary-container": "#3e2400",
+            "on-error": "#690005",
+            "primary-fixed": "#80fbaa",
+            "on-tertiary-fixed": "#2a1700",
+            "tertiary-container": "#ca8100"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": ["Space Grotesk"],
+            "display": ["Space Grotesk"],
+            "body": ["Inter"],
+            "label": ["JetBrains Mono"]
+          },
+          "fontSize": {}
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      color-scheme: dark;
+    }
+    .led-surface {
+      color-scheme: only dark;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .material-symbols-outlined {
+      font-variation-settings: 'FILL' 0, 'wght' 500, 'GRAD' 0, 'opsz' 20;
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body antialiased min-h-screen flex flex-col selection:bg-primary-container selection:text-on-primary-container">
+<!-- Top Navigation Bar -->
+<header class="sticky top-0 w-full z-50 bg-surface-container-lowest dark:bg-surface-container-lowest border-b border-outline-variant dark:border-outline-variant">
+<div class="flex items-center justify-between w-full px-4 md:px-6 h-16 max-w-full">
+<!-- Left: Brand Badge + Product Name -->
+<div class="flex items-center gap-3">
+<div class="flex items-center h-8 w-8 rounded-lg overflow-hidden border border-outline-variant">
+<div class="w-1/2 h-full bg-secondary-container"></div>
+<div class="w-1/2 h-full bg-primary-container"></div>
+</div>
+<span class="font-headline text-lg font-bold tracking-tight text-on-surface dark:text-on-surface">BusBuddy KARACHI</span>
+</div>
+<!-- Center: 4 Route Tabs -->
+<nav aria-label="Primary Navigation" class="hidden md:flex items-center gap-6">
+<a class="text-sm font-medium text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#commuter">Commuter</a>
+<a class="text-sm font-medium text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#edge-sensor">Edge Sensor</a>
+<a class="text-sm font-medium text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#control-room">Control Room</a>
+<a class="text-sm text-primary dark:text-primary font-bold border-b-2 border-primary dark:border-primary pb-1" href="#judge-split">Judge Split</a>
+</nav>
+<!-- Right: Weather, Language, Theme, Pair Phone, Reset Demo -->
+<div class="flex items-center gap-2">
+<div class="hidden xl:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant text-xs font-label text-on-surface">
+<span class="material-symbols-outlined text-tertiary text-sm" data-icon="partly_cloudy_day">partly_cloudy_day</span>
+<span>29°C Clear</span>
+</div>
+<button class="hidden sm:flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container-high transition-colors duration-150 active:scale-95" id="lang-toggle" type="button">
+<span class="material-symbols-outlined text-sm text-on-surface-variant" data-icon="translate">translate</span>
+<span>EN | EN+اردو</span>
+</button>
+<button aria-label="Toggle Dark Mode" class="flex items-center justify-center h-9 w-9 rounded-lg bg-surface-container border border-outline-variant text-on-surface-variant hover:text-on-surface hover:bg-surface-container-high transition-colors duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="dark_mode">dark_mode</span>
+</button>
+<button class="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-primary-container text-on-primary-container font-semibold text-xs border border-primary transition-transform duration-150 active:scale-95" onclick="document.getElementById('pair-dialog').showModal()" type="button">
+<span class="material-symbols-outlined text-sm" data-icon="qr_code_2">qr_code_2</span>
+<span>Pair Phone</span>
+</button>
+<button class="hidden sm:flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-on-surface text-xs font-medium hover:bg-surface-container-high transition-colors duration-150 active:scale-95" id="reset-demo-top" type="button">
+<span>Reset Demo</span>
+</button>
+</div>
+</div>
+</header>
+<!-- Main 2-Column 50/50 Split Layout -->
+<main class="flex-1 grid grid-cols-1 lg:grid-cols-2 divide-y lg:divide-y-0 lg:divide-x divide-outline-variant">
+<!-- LEFT 50% PANE: Edge Sensor Studio -->
+<section aria-label="Edge Sensor Studio" class="bg-surface-container-lowest p-4 md:p-5 flex flex-col gap-4 led-surface">
+<!-- Recessed Amber LED Matrix Destination Strip -->
+<div class="bg-surface-container-lowest border-2 border-on-tertiary-fixed-variant rounded-lg px-4 py-2.5 flex items-center justify-between">
+<div class="flex items-center gap-3">
+<span class="h-2.5 w-2.5 rounded-full bg-tertiary animate-pulse"></span>
+<span class="font-label text-sm md:text-base font-bold tracking-wider text-tertiary tabular-nums">R2-04 • BALOCH COLONY → INDUS</span>
+</div>
+<span class="font-label text-xs text-tertiary-fixed-dim border border-on-tertiary-fixed-variant px-2 py-0.5 rounded">EDGE NODE #04</span>
+</div>
+<!-- 16:9 Overhead Bus Doorway CCTV Viewfinder -->
+<div class="relative w-full aspect-video rounded-xl overflow-hidden border-2 border-tertiary bg-surface-container-lowest">
+<img class="w-full h-full object-cover opacity-80" data-alt="Overhead CCTV camera view looking straight down at a transit bus doorway in Karachi. Dark obsidian asphalt floor and metallic bus steps, with two commuters stepping across the threshold. High-contrast surveillance aesthetic with crisp industrial lighting, deep shadows, and subtle yellow safety grab-bar rails framing the doorway." src="https://lh3.googleusercontent.com/aida-public/AB6AXuATxvbPPk1vQp8PRL_yeljAMuxLlwL9Uyjjnpw_0vaNjOB1dx42JBD8tOFXNDFk5e7IxBJhDsd5rL25zQX9wYCZOoc-LoSevkzXAaIqLZUIqHW6sjxgXHHNbn-EwUTu0cY_4r1IFWFHf2SyhtQ0Uq9Br6nVS_374RSbtV71xAdaq53KdUVJECAoS94FhBmJcjAjM_nXTsExeyA1aT56NSaqn0uAWYrtSNFXBVdyfTyb8U2UISqR_p451uKMND-NLQ"/>
+<!-- Top-Left HUD Overlay -->
+<div class="absolute top-3 left-3 bg-surface-container-lowest/90 border border-outline-variant rounded px-2.5 py-1.5 font-label text-xs text-on-surface tabular-nums">
+          PEOPLE COUNTING | IN: <span class="text-primary font-bold" id="hud-in">18</span> | OUT: <span class="text-error font-bold" id="hud-out">6</span> | ONBOARD: <span class="text-tertiary font-bold" id="hud-onboard">52/80</span>
+</div>
+<!-- Top-Right HUD Overlay -->
+<div class="absolute top-3 right-3 bg-surface-container-lowest/90 border border-outline-variant rounded px-2.5 py-1.5 font-label text-xs text-on-surface-variant tabular-nums">
+          CAM-01 | 15 FPS | 34 km/h
+        </div>
+<!-- Electric-Blue Horizontal Tripwire Line & Directional Badges -->
+<div class="absolute inset-x-0 top-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none">
+<div class="mb-2 px-2.5 py-0.5 rounded bg-primary-container/90 border border-primary text-on-primary-container font-label text-xs font-bold">
+            ↑ IN
+          </div>
+<div class="w-full h-0.5 bg-primary shadow-none border-t border-primary-fixed"></div>
+<div class="mt-2 px-2.5 py-0.5 rounded bg-secondary-container/90 border border-secondary text-on-secondary-container font-label text-xs font-bold">
+            ↓ OUT
+          </div>
+</div>
+</div>
+<!-- Camera Source Segmented Control -->
+<div class="flex flex-wrap items-center justify-between gap-2">
+<div class="inline-flex rounded-lg bg-surface-container p-1 border border-outline-variant">
+<button class="px-3 py-1.5 rounded text-xs font-medium bg-surface-container-highest text-on-surface border border-outline-variant" type="button">Simulated Doorway</button>
+<button class="px-3 py-1.5 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface" type="button">My Webcam</button>
+<button class="px-3 py-1.5 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface" type="button">Upload Media</button>
+</div>
+<!-- Tripwire Control Pills & GPS Status -->
+<div class="flex flex-wrap items-center gap-2">
+<button class="px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container-high active:scale-95 transition-transform" type="button">Horizontal ↔ Vertical</button>
+<button class="px-2.5 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-medium text-on-surface hover:bg-surface-container-high active:scale-95 transition-transform" type="button">Swap IN/OUT</button>
+<span class="px-2.5 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs font-label text-primary">Route Replay • Cruising</span>
+</div>
+</div>
+<!-- Compact Stage Override Button Row -->
+<div class="bg-surface-container-low border border-outline-variant rounded-xl p-3 flex flex-wrap items-center justify-between gap-2">
+<span class="text-xs font-label text-on-surface-variant uppercase tracking-wider">Stage Override</span>
+<div class="flex flex-wrap items-center gap-1.5">
+<button class="override-btn px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-label font-bold text-primary hover:bg-surface-container-high active:scale-95" data-delta="1" type="button">+1</button>
+<button class="override-btn px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-label font-bold text-error hover:bg-surface-container-high active:scale-95" data-delta="-1" type="button">-1</button>
+<button class="override-btn px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-label font-bold text-primary hover:bg-surface-container-high active:scale-95" data-delta="5" type="button">+5</button>
+<button class="override-btn px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-label font-bold text-error hover:bg-surface-container-high active:scale-95" data-delta="-5" type="button">-5</button>
+<button class="override-btn px-3 py-1.5 rounded-lg bg-tertiary-container/20 border border-tertiary text-xs font-label font-bold text-tertiary hover:bg-tertiary-container/30 active:scale-95" data-delta="15" type="button">Rush Hour +15</button>
+<button class="px-3 py-1.5 rounded-lg bg-surface-container border border-outline-variant text-xs font-label font-medium text-on-surface-variant hover:text-on-surface active:scale-95" id="override-reset" type="button">Reset</button>
+</div>
+</div>
+<!-- Always-Dark Privacy Footer Bar -->
+<div class="bg-surface-container-lowest border border-outline-variant rounded-xl p-3 flex flex-col gap-1.5"><div class="flex items-center justify-between text-[11px] font-label text-on-surface-variant uppercase tracking-wider"><span>Live Telemetry Packet</span><span class="text-primary">JSON • 238 B</span></div><pre class="font-label text-xs text-primary leading-relaxed overflow-x-auto">{
+  "busId": "R2-04", "routeId": "R2", "speedKmh": 34,
+  "boardedCount": 18, "alightedCount": 6, "occupancy": 52,
+  "fps": 15, "source": "live-sensor"
+}</pre></div><div class="mt-auto bg-surface-container-lowest border border-outline-variant rounded-lg px-3.5 py-2 flex items-center justify-between text-xs font-label text-on-surface-variant">
+<div class="flex items-center gap-2">
+<span class="material-symbols-outlined text-primary text-sm" data-icon="verified_user">verified_user</span>
+<span>238 B Telemetry Packet • 0 B video uploaded</span>
+</div>
+<span class="text-primary">Live Verified 2s ago</span>
+</div>
+</section>
+<!-- RIGHT 50% PANE: Commuter App -->
+<section aria-label="Commuter App" class="bg-surface p-4 md:p-5 flex flex-col gap-4">
+<!-- Interactive Dark Vector Map of Karachi -->
+<div class="relative w-full h-52 rounded-xl overflow-hidden border border-outline-variant bg-surface-container-lowest bg-cover bg-center" data-alt="Dark-mode minimalist vector transit map of Karachi, Pakistan. Deep obsidian asphalt background with subtle slate arterial roads, clean geometric blocks, and faint coastal shoreline. No bright colors, designed as a crisp dark telemetry base layer for emerald Green Line BRT and crimson Peoples Bus Service route overlays." data-location="Karachi" style="background-image: url('https://lh3.googleusercontent.com/aida-public/AB6AXuCWGCCQuLEprP_CrmmzCe7JTXo_HZzHVl86vLNxgjI7AReYH66mLvQ6M51HImniwKNcYmSXKxgwtV-ER5RgZ5jPah2dUqV8W4w3rd1UcsaWBRQOUdR1urWyO7vb6tiEtVlVtkVlEf2OkXJKgwLHBc3TG_oo6Kb4OAWMz8OHKSXUNVllUSYGhoAH8tKfMxGMMlLkktf5Gke7P-mycDlskIF0NUyzJ_u0VAwWb5q8rKUdO9jIXP9J7B1b3nC5CzO9nQ')"><div class="absolute inset-0 bg-surface-container-lowest/60"></div><svg class="absolute inset-0 w-full h-full pointer-events-none" preserveaspectratio="none" viewbox="0 0 600 208"><g fill="none" stroke="#3e4a3f" stroke-opacity="0.45" stroke-width="1"><path d="M0,36 L600,48"></path><path d="M0,110 L600,124"></path><path d="M0,168 L600,152"></path><path d="M110,0 L95,208"></path><path d="M235,0 L248,208"></path><path d="M380,0 L362,208"></path><path d="M505,0 L520,208"></path></g><path d="M 36 42 C 92 40, 128 54, 175 62 C 218 69, 245 50, 290 52 C 335 54, 372 48, 415 44" fill="none" stroke="#009B55" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"></path><path d="M 156 146 C 210 152, 260 138, 322 142 C 385 146, 435 162, 488 152 C 516 146, 538 134, 558 128" fill="none" stroke="#D92332" stroke-linecap="round" stroke-linejoin="round" stroke-width="3.5"></path></svg><div class="absolute top-10 left-1/3 flex items-center gap-1.5 bg-surface-container-lowest/95 border border-outline-variant px-2 py-1 rounded-md"><span class="h-2 w-2 rounded-full bg-on-surface"></span><span class="text-xs font-medium text-on-surface">Numaish <span class="text-on-surface-variant" dir="rtl" lang="ur">نمائش</span></span></div><div class="absolute bottom-12 right-12 flex items-center gap-1.5 bg-surface-container-lowest/95 border border-outline-variant px-2 py-1 rounded-md"><span class="h-2 w-2 rounded-full bg-on-surface"></span><span class="text-xs font-medium text-on-surface">Baloch Colony <span class="text-on-surface-variant" dir="rtl" lang="ur">بلوچ کالونی</span></span></div><div class="absolute top-9 left-12 flex items-center gap-1 px-2 py-0.5 rounded bg-primary-container text-on-primary-container font-label text-xs font-bold border border-primary"><span>GL-02</span><span class="text-[11px]">▸</span></div><div class="absolute bottom-11 left-1/3 flex items-center gap-1 px-2 py-0.5 rounded bg-secondary-container text-on-secondary-container font-label text-xs font-bold border border-secondary"><span>R2-04</span><span class="text-[11px]">▸</span></div></div>
+<!-- Segmented Tab Control + Search Bar + Scenario Chips -->
+<div class="flex flex-col gap-2.5">
+<div class="flex flex-wrap items-center gap-2">
+<div class="inline-flex rounded-lg bg-surface-container p-1 border border-outline-variant">
+<button class="px-3 py-1 rounded text-xs font-medium text-on-surface-variant hover:text-on-surface" type="button">At This Stop</button>
+<button class="px-3 py-1 rounded text-xs font-semibold bg-surface-container-highest text-on-surface border border-outline-variant" type="button">Plan Trip</button>
+</div>
+<div class="flex-1 min-w-[220px] flex items-center gap-2 px-3 py-1.5 rounded-lg bg-surface-container-low border border-outline-variant text-xs text-on-surface">
+<span class="material-symbols-outlined text-sm text-on-surface-variant" data-icon="search">search</span>
+<span class="truncate">Naya Nazimabad → Zaitoon Ashraf IT Park</span>
+</div>
+</div>
+<div class="flex flex-wrap items-center gap-1.5">
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-primary text-xs text-primary font-medium" type="button">Naya Nazimabad → Zaitoon IT Park</button>
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant text-xs text-on-surface-variant hover:text-on-surface" type="button">University Rd → Clifton</button>
+<button class="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant text-xs text-on-surface-variant hover:text-on-surface" type="button">At Baloch Colony Stop</button>
+</div>
+</div>
+<!-- Two Stacked Full-Bleed Fleet Livery Route Cards -->
+<div class="flex flex-col gap-3">
+<!-- Card 1: Green Line BRT -->
+<article class="rounded-xl overflow-hidden border border-outline-variant bg-surface-container-low">
+<div class="bg-primary-container px-4 py-2.5 flex items-center justify-between gap-2">
+<h2 class="font-headline text-sm md:text-base font-bold text-on-primary-container tracking-tight">GL • GREEN LINE BRT — Surjani ↔ Numaish</h2>
+<div class="led-surface bg-surface-container-lowest border border-on-tertiary-fixed-variant px-2.5 py-1 rounded font-label text-xs font-bold text-tertiary tabular-nums">
+              05 MIN
+            </div>
+</div>
+<div class="p-3.5 flex flex-col gap-2.5">
+<div class="flex items-center justify-between gap-3">
+<!-- 2-section articulated bus silhouette -->
+<div class="flex items-center gap-1">
+<div class="w-10 h-5 rounded-l bg-primary-container/30 border border-primary"></div>
+<div class="w-1.5 h-4 bg-outline-variant"></div>
+<div class="w-10 h-5 rounded-r bg-primary-container/30 border border-primary"></div>
+</div>
+<span class="px-2.5 py-0.5 rounded-full bg-surface-container border border-outline-variant font-label text-xs text-on-surface">Breeze Fare Rs. 55</span>
+</div>
+<!-- Segmented Amber Occupancy Bar -->
+<div class="flex flex-col gap-1">
+<div class="grid grid-cols-10 gap-1 h-2">
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+</div>
+<div class="flex items-center gap-1.5 text-xs font-label text-tertiary tabular-nums">
+<span class="material-symbols-outlined text-sm" data-icon="accessibility_new">accessibility_new</span>
+<span>48 / 150 • Standing Room</span>
+</div>
+</div>
+</div>
+</article>
+<!-- Card 2: Peoples Red Bus -->
+<article class="rounded-xl overflow-hidden border border-outline-variant bg-surface-container-low">
+<div class="bg-secondary-container px-4 py-2.5 flex items-center justify-between gap-2">
+<div class="flex flex-wrap items-center gap-2">
+<h2 class="font-headline text-sm md:text-base font-bold text-on-secondary-container tracking-tight">R2 • PEOPLES RED BUS — Numaish → Baloch Colony</h2>
+<span class="px-2 py-0.5 rounded-full bg-secondary-fixed text-on-secondary-fixed text-[11px] font-bold">Pink Bus Route</span>
+</div>
+<div class="led-surface bg-surface-container-lowest border border-on-tertiary-fixed-variant px-2.5 py-1 rounded font-label text-xs font-bold text-tertiary tabular-nums">
+              07 MIN
+            </div>
+</div>
+<div class="p-3.5 flex flex-col gap-2.5">
+<div class="flex flex-wrap items-center justify-between gap-2">
+<!-- Single-deck bus silhouette -->
+<div class="w-16 h-5 rounded bg-secondary-container/30 border border-secondary"></div>
+<div class="flex flex-wrap items-center gap-1.5">
+<span class="px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant font-label text-xs text-on-surface">PBS Fare Rs. 80</span>
+<span class="px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant font-label text-xs text-on-surface-variant">Fair Rickshaw Rs. 290–340</span>
+<span class="px-2.5 py-0.5 rounded-full bg-primary-container text-on-primary-container font-label text-xs font-bold border border-primary">WAIT • Save Rs. 185</span>
+</div>
+</div>
+<!-- Segmented Amber Occupancy Bar -->
+<div class="flex flex-col gap-1">
+<div class="grid grid-cols-10 gap-1 h-2" id="r2-bars">
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-tertiary rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+<div class="bg-surface-container-highest rounded-sm"></div>
+</div>
+<div class="flex items-center gap-1.5 text-xs font-label text-tertiary tabular-nums" id="r2-status">
+<span class="material-symbols-outlined text-sm" data-icon="accessibility_new">accessibility_new</span>
+<span><span id="r2-count">52</span> / 80 • <span id="r2-tier">Standing Room (31 seats full)</span></span>
+</div>
+</div>
+</div>
+</article>
+</div>
+<!-- Bottom Gemini Voice & Text Dock -->
+<div class="mt-auto bg-surface-container-low border border-outline-variant rounded-xl p-3 flex flex-wrap items-center justify-between gap-3">
+<div class="flex items-center gap-2.5">
+<button aria-label="Voice Query" class="h-9 w-9 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center border border-primary active:scale-95 transition-transform" type="button">
+<span class="material-symbols-outlined text-lg" data-icon="mic">mic</span>
+</button>
+<span class="px-2.5 py-1 rounded-full bg-surface-container border border-outline-variant text-xs text-on-surface">R2 kitni bhari hai?</span>
+</div>
+<p class="font-label text-xs text-primary tabular-nums">
+          R2-04: 7 min, <span id="dock-count">52</span>/80 Standing. Save Rs. 185 vs rickshaw. Verdict: WAIT.
+        </p>
+</div>
+</section>
+</main>
+<!-- Native <dialog> for QR Pairing Room Modal -->
+<div aria-labelledby="pair-modal-title" aria-modal="true" class="fixed inset-0 z-50 flex items-center justify-center p-6" id="pair-dialog" role="dialog" style="background: rgba(11, 14, 17, 0.78); backdrop-filter: blur(6px);"><div style="max-width: 760px; width: 100%; background: #131820; border: 1px solid #263040; border-radius: 12px; overflow: hidden; box-shadow: 0 24px 64px rgba(0, 0, 0, 0.65);"><div class="px-6 py-4 border-b border-[#263040] flex items-center justify-between"><div class="flex items-center gap-3"><div class="flex items-center h-7 w-7 rounded-md overflow-hidden border border-[#263040] shrink-0"><div class="w-1/2 h-full" style="background: #D92332;"></div><div class="w-1/2 h-full" style="background: #009B55;"></div></div><h3 class="font-headline text-lg font-bold text-[#F3F4F6]" id="pair-modal-title">Pair Phone as Live Edge Sensor</h3></div><button aria-label="Close modal" class="flex items-center gap-2 px-2 py-1 rounded-lg hover:bg-[#1E293B] text-[#94A3B8] hover:text-[#F3F4F6] transition-colors" onclick="document.getElementById('pair-dialog').style.display='none'" type="button"><span class="text-[11px] font-mono px-1.5 py-0.5 rounded bg-[#1E293B] text-[#94A3B8] border border-[#263040]">ESC</span><span class="text-lg leading-none font-semibold">×</span></button></div><div class="p-6 grid grid-cols-1 md:grid-cols-12 gap-6 items-start"><div class="md:col-span-5 flex flex-col items-center gap-3"><div class="bg-white p-[20px] rounded-xl shadow-sm flex items-center justify-center relative"><svg height="180" shape-rendering="crispEdges" viewbox="0 0 29 29" width="180" xmlns="http://www.w3.org/2000/svg"><rect fill="#ffffff" height="29" width="29"></rect><path d="M0,0 h7 v7 h-7 z M1,1 v5 h5 v-5 z M2,2 h3 v3 h-3 z M22,0 h7 v7 h-7 z M23,1 v5 h5 v-5 z M24,2 h3 v3 h-3 z M0,22 h7 v7 h-7 z M1,23 v5 h5 v-5 z M2,24 h3 v3 h-3 z" fill="#0B0E11"></path><path d="M8,1 h2 v1 h-2 z M12,1 h1 v2 h-1 z M15,1 h3 v1 h-3 z M19,2 h2 v1 h-2 z M9,3 h2 v2 h-2 z M13,4 h2 v1 h-2 z M17,4 h3 v2 h-3 z M8,6 h1 v1 h-1 z M10,6 h2 v1 h-2 z M14,6 h1 v1 h-1 z M16,6 h2 v1 h-2 z M20,6 h1 v1 h-1 z M1,8 h2 v1 h-2 z M4,8 h2 v2 h-2 z M8,8 h3 v1 h-3 z M13,8 h2 v2 h-2 z M18,8 h2 v1 h-2 z M22,8 h2 v2 h-2 z M26,8 h2 v1 h-2 z M0,10 h1 v2 h-1 z M2,10 h2 v1 h-2 z M7,10 h2 v2 h-2 z M11,10 h1 v2 h-1 z M16,10 h2 v1 h-2 z M20,10 h2 v2 h-2 z M24,10 h1 v1 h-1 z M27,10 h2 v2 h-2 z M1,12 h2 v2 h-2 z M5,12 h1 v2 h-1 z M9,12 h2 v1 h-2 z M19,12 h2 v1 h-2 z M23,12 h2 v2 h-2 z M26,12 h1 v1 h-1 z M0,15 h2 v1 h-2 z M3,15 h3 v2 h-3 z M7,15 h2 v1 h-2 z M19,15 h3 v1 h-3 z M24,15 h2 v2 h-2 z M27,15 h2 v1 h-2 z M1,17 h1 v2 h-1 z M5,17 h2 v1 h-2 z M8,17 h2 v2 h-2 z M20,17 h2 v2 h-2 z M23,17 h1 v2 h-1 z M26,17 h2 v1 h-2 z M0,19 h3 v2 h-3 z M4,19 h2 v1 h-2 z M8,19 h3 v1 h-3 z M13,19 h2 v2 h-2 z M17,19 h2 v1 h-2 z M21,19 h2 v2 h-2 z M25,19 h3 v2 h-3 z M8,22 h2 v2 h-2 z M12,22 h1 v1 h-1 z M15,22 h3 v2 h-3 z M20,22 h2 v1 h-2 z M24,22 h2 v2 h-2 z M27,22 h2 v1 h-2 z M9,25 h2 v2 h-2 z M13,24 h2 v2 h-2 z M17,25 h2 v2 h-2 z M21,24 h3 v2 h-3 z M26,25 h2 v2 h-2 z M8,27 h1 v2 h-1 z M11,27 h3 v2 h-3 z M16,27 h1 v2 h-1 z M20,27 h2 v2 h-2 z M24,27 h2 v1 h-2 z M28,27 h1 v2 h-1 z" fill="#0B0E11"></path></svg><div class="absolute inset-0 flex items-center justify-center pointer-events-none"><div class="p-1 bg-white rounded-md shadow-sm"><div class="flex items-center h-6 w-6 rounded overflow-hidden border border-[#263040]"><div class="w-1/2 h-full" style="background: #D92332;"></div><div class="w-1/2 h-full" style="background: #009B55;"></div></div></div></div></div><span class="font-mono text-xs font-semibold tracking-wider px-3 py-1 rounded-full bg-[#0B0E11] text-[#F59E0B] border border-[#F59E0B]/40">ROOM: KHI-4829</span><div class="w-full flex items-center justify-between gap-2 bg-[#0B0E11] border border-[#263040] rounded-lg px-2.5 py-1.5"><span class="text-[11px] font-mono text-[#94A3B8] truncate">https://busbuddy.app/sensor?room=KHI-4829&amp;bus=R2-04&amp;cam=live</span><button class="shrink-0 text-[11px] font-medium px-2.5 py-1 rounded bg-[#1E293B] hover:bg-[#263040] text-[#F3F4F6] border border-[#334155]" type="button">Copy Link</button></div></div><div class="md:col-span-7 flex flex-col gap-5"><div><div class="text-xs font-semibold uppercase tracking-wider text-[#94A3B8] mb-2">Select Bus to Stream As</div><div class="flex flex-wrap gap-2"><button class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-semibold text-white border transition-colors" style="border-color: #D92332; background: rgba(217, 35, 50, 0.15);" type="button"><span class="h-2 w-2 rounded-full" style="background: #D92332;"></span><span>R2-04 • Peoples Red Bus</span></button><button class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#E1E2E7] bg-[#0B0E11] border border-[#263040] hover:border-[#334155] transition-colors" type="button"><span class="h-2 w-2 rounded-full" style="background: #009B55;"></span><span>GL-02 • Green Line BRT</span></button><button class="flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium text-[#E1E2E7] bg-[#0B0E11] border border-[#263040] hover:border-[#334155] transition-colors" type="button"><span class="h-2 w-2 rounded-full" style="background: #D92332;"></span><span>R1-01 • Peoples Red Bus</span></button></div></div><div class="flex flex-col gap-3"><div class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-[#1E293B] border border-[#263040] text-xs font-mono font-bold text-[#F3F4F6] flex items-center justify-center shrink-0">1</span><span class="text-sm text-[#E1E2E7]">Scan QR on your phone camera</span></div><div class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-[#1E293B] border border-[#263040] text-xs font-mono font-bold text-[#F3F4F6] flex items-center justify-center shrink-0">2</span><span class="text-sm text-[#E1E2E7]">Choose Live Cam or Stage Overrides (+1 / -1)</span></div><div class="flex items-center gap-3"><span class="w-6 h-6 rounded-full bg-[#1E293B] border border-[#263040] text-xs font-mono font-bold text-[#F3F4F6] flex items-center justify-center shrink-0">3</span><span class="text-sm text-[#E1E2E7]">Live ~240 B Telemetry Packets sync instantly — 0 B video uploaded</span></div></div></div></div><div class="px-6 py-4 bg-[#0F131A] border-t border-[#263040] flex items-center justify-between gap-4"><div class="flex items-start gap-2.5"><span class="h-2.5 w-2.5 rounded-full mt-1 animate-pulse shrink-0" style="background: #009B55;"></span><div class="flex flex-col"><span class="text-xs font-semibold text-[#F3F4F6]">Firebase Pairing Room Ready</span><span class="text-[11px] text-[#94A3B8]">Auto-falls back to local same-browser BroadcastChannel when offline</span></div></div><button class="bg-[#009B55] hover:bg-[#008247] text-white font-semibold text-sm px-5 py-2 rounded-lg transition-colors shrink-0" onclick="document.getElementById('pair-dialog').style.display='none'" type="button">Done</button></div></div></div>
+<script>
+    (function () {
+      let onboard = 52;
+      let inCount = 18;
+      let outCount = 6;
+
+      const hudIn = document.getElementById('hud-in');
+      const hudOut = document.getElementById('hud-out');
+      const hudOnboard = document.getElementById('hud-onboard');
+      const r2Count = document.getElementById('r2-count');
+      const r2Tier = document.getElementById('r2-tier');
+      const dockCount = document.getElementById('dock-count');
+
+      function updateUI() {
+        hudIn.textContent = inCount;
+        hudOut.textContent = outCount;
+        hudOnboard.textContent = onboard + '/80';
+        r2Count.textContent = onboard;
+        dockCount.textContent = onboard;
+
+        if (onboard <= 27) {
+          r2Tier.textContent = 'Seats Free';
+        } else if (onboard <= 53) {
+          r2Tier.textContent = 'Standing Room (31 seats full)';
+        } else if (onboard <= 68) {
+          r2Tier.textContent = 'Crowded';
+        } else {
+          r2Tier.textContent = 'Packed / Overloaded';
+        }
+      }
+
+      document.querySelectorAll('.override-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const delta = parseInt(btn.getAttribute('data-delta'), 10);
+          onboard = Math.max(0, Math.min(80, onboard + delta));
+          if (delta > 0) inCount += delta;
+          if (delta < 0) outCount += Math.abs(delta);
+          updateUI();
+        });
+      });
+
+      function resetAll() {
+        onboard = 52;
+        inCount = 18;
+        outCount = 6;
+        updateUI();
+      }
+
+      document.getElementById('override-reset').addEventListener('click', resetAll);
+      document.getElementById('reset-demo-top').addEventListener('click', resetAll);
+    })();
+  </script>
+</body></html>

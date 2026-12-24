@@ -1,0 +1,390 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+<title>BusBuddy KARACHI — Edge Sensor Phone HUD</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@400;500;600;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "tertiary-container": "#ca8100",
+            "primary-fixed": "#80fbaa",
+            "tertiary-fixed": "#ffddb8",
+            "primary-container": "#1da55e",
+            "on-tertiary-fixed": "#2a1700",
+            "on-error": "#690005",
+            "inverse-on-surface": "#2e3134",
+            "on-background": "#e1e2e7",
+            "on-secondary-container": "#ffc7c4",
+            "on-primary": "#00391b",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-primary-fixed": "#00210e",
+            "on-error-container": "#ffdad6",
+            "primary": "#63de90",
+            "surface-bright": "#37393d",
+            "on-secondary": "#68000e",
+            "surface-container-highest": "#323538",
+            "secondary-container": "#bb0021",
+            "on-secondary-fixed-variant": "#930017",
+            "surface-dim": "#111417",
+            "on-secondary-fixed": "#410005",
+            "surface-container-high": "#272a2e",
+            "inverse-primary": "#006d3a",
+            "surface": "#111417",
+            "tertiary-fixed-dim": "#ffb95f",
+            "on-tertiary-container": "#3e2400",
+            "surface-container-lowest": "#0b0e11",
+            "tertiary": "#ffb95f",
+            "secondary-fixed": "#ffdad7",
+            "surface-container": "#1d2023",
+            "background": "#111417",
+            "primary-fixed-dim": "#63de90",
+            "secondary-fixed-dim": "#ffb3af",
+            "error-container": "#93000a",
+            "on-primary-container": "#003117",
+            "on-primary-fixed-variant": "#00522a",
+            "outline": "#879488",
+            "surface-variant": "#323538",
+            "on-tertiary": "#472a00",
+            "surface-container-low": "#191c1f",
+            "surface-tint": "#63de90",
+            "outline-variant": "#3e4a3f",
+            "inverse-surface": "#e1e2e7",
+            "on-surface": "#e1e2e7",
+            "on-surface-variant": "#bccabc",
+            "error": "#ffb4ab",
+            "secondary": "#ffb3af"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": ["Space Grotesk"],
+            "display": ["Space Grotesk"],
+            "body": ["Inter"],
+            "label": ["JetBrains Mono"]
+          },
+          "fontSize": {}
+        }
+      }
+    }
+  </script>
+<style>
+    :root {
+      color-scheme: only dark;
+    }
+    .led-matrix-text {
+      text-shadow: 0 0 8px rgba(255, 185, 95, 0.55);
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    .pb-safe {
+      padding-bottom: max(1.25rem, env(safe-area-inset-bottom));
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body antialiased min-h-dvh flex flex-col">
+<!-- TopNavBar -->
+<header class="sticky top-0 w-full z-50 bg-surface-container-lowest dark:bg-surface-container-lowest shadow-md">
+<div class="flex items-center justify-between w-full px-4 md:px-6 h-16 max-w-full">
+<div class="flex items-center gap-6">
+<a class="font-headline text-lg font-bold tracking-tight text-on-surface dark:text-on-surface flex items-center gap-2" href="#">
+<span class="material-symbols-outlined text-primary" style="font-variation-settings: 'FILL' 1;">directions_bus</span>
+<span>BusBuddy KARACHI</span>
+</a>
+<nav class="hidden md:flex items-center gap-6 text-sm font-medium">
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Commuter</a>
+<a class="text-primary dark:text-primary font-bold border-b-2 border-primary dark:border-primary pb-1" href="#">Edge Sensor</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Control Room</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Judge Split</a>
+</nav>
+</div>
+<div class="flex items-center gap-2">
+<button class="hidden sm:inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 active:scale-95" type="button">
+          Reset Demo
+        </button>
+<button class="inline-flex items-center justify-center px-3 py-1.5 rounded-lg text-xs font-semibold bg-primary-container text-on-primary-container hover:opacity-90 transition-all duration-150 active:scale-95" type="button">
+          Pair Phone
+        </button>
+<div class="hidden sm:flex items-center gap-1 ml-1">
+<button aria-label="Weather" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-lg">partly_cloudy_day</span>
+</button>
+<button aria-label="Translate" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-lg">translate</span>
+</button>
+<button aria-label="Theme" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150" type="button">
+<span class="material-symbols-outlined text-lg">dark_mode</span>
+</button>
+</div>
+</div>
+</div>
+</header>
+<!-- Main Mobile Portrait Edge Sensor HUD -->
+<main class="flex-1 w-full max-w-md mx-auto px-3.5 pt-3 pb-safe flex flex-col gap-3">
+<!-- 1. Compact Paired Room Header -->
+<section class="flex flex-col gap-2">
+<div class="flex items-center justify-between px-1">
+<div class="flex items-center gap-2">
+<span class="relative flex h-2.5 w-2.5">
+<span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-primary opacity-75"></span>
+<span class="relative inline-flex rounded-full h-2.5 w-2.5 bg-primary"></span>
+</span>
+<span class="font-label text-xs font-medium text-on-surface tabular-nums">Pairing Room: KHI-4829 • Live Sync</span>
+</div>
+<span class="font-label text-[11px] text-primary bg-surface-container px-2 py-0.5 rounded border border-outline-variant">5G EDGE</span>
+</div>
+<!-- Compact Corridor/Bus Selector Dropdown Pill -->
+<div class="relative flex items-center bg-surface-container-low border border-outline-variant rounded-xl overflow-hidden min-h-[44px]">
+<div class="w-1.5 self-stretch bg-secondary-container shrink-0"></div>
+<div class="flex-1 flex items-center justify-between px-3 py-2">
+<div class="flex items-center gap-2 min-w-0">
+<span class="font-label text-xs font-bold text-on-secondary-container bg-secondary-container px-1.5 py-0.5 rounded">R2-04</span>
+<span class="text-sm font-semibold text-on-surface truncate">R2-04 • Towards Indus Hospital</span>
+</div>
+<span class="material-symbols-outlined text-on-surface-variant text-xl shrink-0">expand_more</span>
+</div>
+</div>
+</section>
+<!-- 2. Always-Dark Hardware Monitor Stack -->
+<section class="flex flex-col gap-2.5">
+<!-- Recessed Amber LED Matrix Destination Board -->
+<div class="bg-surface-container-lowest border-2 border-tertiary-container/60 rounded-xl px-3.5 py-2.5 shadow-inner flex items-center justify-between">
+<div class="flex items-center gap-2.5 min-w-0">
+<span class="h-2 w-2 rounded-full bg-tertiary shrink-0 animate-pulse"></span>
+<p class="font-label text-sm sm:text-base font-bold tracking-wider text-tertiary led-matrix-text tabular-nums truncate">
+            R2-04 • BALOCH COLONY → INDUS
+          </p>
+</div>
+<span class="font-label text-[10px] text-tertiary/80 border border-tertiary/30 px-1.5 py-0.5 rounded shrink-0">LED</span>
+</div>
+<!-- 16:9 Overhead Bus Doorway CCTV Viewfinder -->
+<div class="relative w-full aspect-video rounded-xl overflow-hidden border-2 border-tertiary bg-surface-container-lowest shadow-lg">
+<img class="w-full h-full object-cover opacity-85" data-alt="Overhead wide-angle CCTV security camera view looking down at the doorway of a modern Karachi Peoples Bus Service transit bus at night. Realistic low-light monochrome-tinted security footage with subtle scanlines, showing commuters stepping onto the bus floor near yellow metal grab-bars. High-contrast dark obsidian asphalt aesthetic with crisp digital telemetry mood." src="https://lh3.googleusercontent.com/aida-public/AB6AXuAqejsQ2-Zua2JhwWEdafOC8NIeD_9uhj6Rtj_a6i7jt-GYH8DBaRKmVQ0JKKV9YPsN_krLeaUTJQHJYm_79op3ixLbukD6udsbzOZ9zfTnbJZrxtFcQtOg7s5LmE7ftYv82R5gNrCHVm81vAZmv1R_ESnbQdOC2lC4eOghTt_JCWz7Yqt1ZHzLGvLziRigxx1yFcaJNDtJZeyoAgDWxYZZJy09Mb8VYDJ3320-CkWw2Fk0Wow7vvDqCZ7B_67GMQ"/>
+<!-- Subtle CCTV Vignette -->
+<div class="absolute inset-0 bg-gradient-to-b from-surface-container-lowest/70 via-transparent to-surface-container-lowest/80 pointer-events-none"></div>
+<!-- Top-Left HUD Overlay -->
+<div class="absolute top-2 left-2 right-2 bg-surface-container-lowest/90 backdrop-blur-sm border border-outline-variant px-2.5 py-1 rounded flex items-center justify-between gap-2 pointer-events-none"><span class="font-label text-[10px] font-semibold text-on-surface tabular-nums whitespace-nowrap">IN: <span class="text-primary" id="hud-in">18</span> | OUT: <span class="text-secondary" id="hud-out">6</span> | <span class="text-tertiary" id="hud-occ">52</span>/80</span><span class="font-label text-[10px] font-medium text-on-surface-variant tabular-nums whitespace-nowrap">CAM-01 • 15 FPS • <span id="hud-speed">34</span> km/h</span></div>
+<!-- Electric-Blue Horizontal Tripwire Line -->
+<div class="absolute left-0 right-0 top-1/2 -translate-y-1/2 flex items-center justify-center pointer-events-none transition-all duration-300" id="tripwire-line">
+<div class="w-full h-0.5" style="background-color: #38BDF8; box-shadow: 0 0 10px #38BDF8;"></div>
+</div>
+<!-- IN Badge (Above Line) -->
+<div class="absolute left-1/2 -translate-x-1/2 top-[30%] bg-primary-container/90 text-on-primary-container border border-primary px-2.5 py-0.5 rounded-full font-label text-[11px] font-bold tracking-wide shadow-md pointer-events-none" id="badge-in">
+          ↑ IN
+        </div>
+<!-- OUT Badge (Below Line) -->
+<div class="absolute left-1/2 -translate-x-1/2 bottom-[26%] bg-secondary-container/90 text-on-secondary-container border border-secondary px-2.5 py-0.5 rounded-full font-label text-[11px] font-bold tracking-wide shadow-md pointer-events-none" id="badge-out">
+          ↓ OUT
+        </div>
+</div>
+<!-- Subtle Occupancy Gauge Bar -->
+<div class="bg-surface-container-low border border-outline-variant rounded-xl px-3.5 py-2.5 flex flex-col gap-1.5">
+<div class="flex items-center justify-between text-xs">
+<div class="flex items-center gap-1.5 font-medium text-on-surface">
+<span class="material-symbols-outlined text-base text-tertiary" id="tier-icon">accessibility_new</span>
+<span class="font-label tabular-nums" id="occ-label">52 / 80 • Standing Room (31 seats full)</span>
+</div>
+<span class="font-label text-xs font-bold text-tertiary tabular-nums" id="occ-pct">65%</span>
+</div>
+<div class="w-full h-2 bg-surface-container-highest rounded-full overflow-hidden">
+<div class="h-full bg-tertiary rounded-full transition-all duration-300" id="occ-bar" style="width: 65%;"></div>
+</div>
+</div>
+</section>
+<!-- 3. Large 44x44px Touch Controls -->
+<section class="flex flex-col gap-2.5">
+<!-- Camera Input Pills -->
+<div aria-label="Camera Input Source" class="grid grid-cols-3 gap-2" role="group">
+<button class="cam-pill min-h-[44px] rounded-xl border border-outline-variant bg-surface-container-low text-on-surface-variant text-xs font-semibold hover:bg-surface-container transition-colors active:scale-95" data-cam="simulated" type="button">
+          Simulated
+        </button>
+<button class="cam-pill min-h-[44px] rounded-xl border border-primary bg-primary-container text-on-primary-container text-xs font-bold shadow-sm transition-colors active:scale-95" data-cam="live" type="button">
+          Live Cam
+        </button>
+<button class="cam-pill min-h-[44px] rounded-xl border border-outline-variant bg-surface-container-low text-on-surface-variant text-xs font-semibold hover:bg-surface-container transition-colors active:scale-95" data-cam="upload" type="button">
+          Upload
+        </button>
+</div>
+<!-- Speed / GPS Status Row -->
+<div class="flex items-center justify-between gap-2">
+<button class="min-h-[44px] flex-1 flex items-center justify-center gap-2 rounded-xl border border-outline-variant bg-surface-container-low px-3 text-xs font-label font-semibold text-on-surface hover:bg-surface-container active:scale-95 transition-all" id="gps-toggle" type="button">
+<span class="material-symbols-outlined text-base text-primary">my_location</span>
+<span class="tabular-nums" id="gps-text">Real GPS • 34 km/h</span>
+</button>
+<div class="min-h-[44px] flex items-center px-3 rounded-xl border border-outline-variant bg-surface-container-lowest text-[11px] font-medium text-on-surface-variant">
+          GPS Speed Only (Indoor)
+        </div>
+</div>
+<!-- Tripwire Toggle Row -->
+<div class="grid grid-cols-2 gap-2">
+<button class="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container active:scale-95 transition-all" id="btn-flip" type="button">
+<span class="material-symbols-outlined text-base text-on-surface-variant">swap_vert</span>
+<span>Flip H ↔ V</span>
+</button>
+<button class="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-outline-variant bg-surface-container-low text-xs font-semibold text-on-surface hover:bg-surface-container active:scale-95 transition-all" id="btn-swap" type="button">
+<span class="material-symbols-outlined text-base text-on-surface-variant">sync_alt</span>
+<span>Swap IN/OUT</span>
+</button>
+</div>
+<!-- 2x3 Stage Override Button Pad -->
+<div class="grid grid-cols-3 gap-2">
+<button class="override-btn min-h-[48px] rounded-xl border border-outline-variant bg-surface-container text-on-surface font-label text-base font-bold hover:bg-surface-container-high active:scale-95 transition-all tabular-nums" data-delta="1" type="button">
+          +1
+        </button>
+<button class="override-btn min-h-[48px] rounded-xl border border-outline-variant bg-surface-container text-on-surface font-label text-base font-bold hover:bg-surface-container-high active:scale-95 transition-all tabular-nums" data-delta="-1" type="button">
+          -1
+        </button>
+<button class="override-btn min-h-[48px] rounded-xl border border-outline-variant bg-surface-container text-on-surface font-label text-base font-bold hover:bg-surface-container-high active:scale-95 transition-all tabular-nums" data-delta="5" type="button">
+          +5
+        </button>
+<button class="override-btn min-h-[48px] rounded-xl border border-outline-variant bg-surface-container text-on-surface font-label text-base font-bold hover:bg-surface-container-high active:scale-95 transition-all tabular-nums" data-delta="-5" type="button">
+          -5
+        </button>
+<button class="override-btn min-h-[48px] rounded-xl border border-tertiary bg-tertiary-container text-on-tertiary-container font-headline text-xs font-bold hover:opacity-90 active:scale-95 transition-all" data-delta="15" type="button">
+          Rush Hour +15
+        </button>
+<button class="min-h-[48px] rounded-xl border border-outline-variant bg-surface-container-low text-secondary font-headline text-xs font-bold hover:bg-surface-container active:scale-95 transition-all" id="btn-reset" type="button">
+          Reset
+        </button>
+</div>
+</section>
+<!-- 4. Bottom Privacy Telemetry Packet Card -->
+<section class="bg-surface-container-low border border-outline-variant rounded-xl p-3 flex flex-col gap-2">
+<div class="flex items-center justify-between gap-2">
+<div class="flex items-center gap-1.5">
+<span class="material-symbols-outlined text-sm text-primary">verified_user</span>
+<span class="font-label text-[11px] text-on-surface tabular-nums">238 B Telemetry Packet • 0 B video uploaded • Sent 1s ago</span>
+</div>
+</div>
+<div class="bg-surface-container-lowest border border-outline-variant rounded-lg px-2.5 py-2 overflow-x-auto">
+<code class="block font-label text-[10px] text-on-surface-variant tabular-nums" id="packet-preview">{ "busId": "R2-04", "in": 18, "out": 6,<br/>  "occ": 52, "spd": 34 }</code>
+</div>
+</section>
+</main>
+<script>
+    (function () {
+      let inCount = 18;
+      let outCount = 6;
+      let occCount = 52;
+      const maxCap = 80;
+      let swapped = false;
+
+      const hudIn = document.getElementById('hud-in');
+      const hudOut = document.getElementById('hud-out');
+      const hudOcc = document.getElementById('hud-occ');
+      const occLabel = document.getElementById('occ-label');
+      const occPct = document.getElementById('occ-pct');
+      const occBar = document.getElementById('occ-bar');
+      const tierIcon = document.getElementById('tier-icon');
+      const packetPreview = document.getElementById('packet-preview');
+
+      function updateUI() {
+        occCount = Math.max(0, Math.min(maxCap, occCount));
+        const pct = Math.round((occCount / maxCap) * 100);
+
+        hudIn.textContent = inCount;
+        hudOut.textContent = outCount;
+        hudOcc.textContent = occCount;
+        occPct.textContent = pct + '%';
+        occBar.style.width = pct + '%';
+
+        let tierText = 'Seats Free';
+        let iconName = 'event_seat';
+        let barColor = 'bg-primary';
+        let textColor = 'text-primary';
+
+        if (occCount >= 69) {
+          tierText = 'Packed / Overloaded';
+          iconName = 'warning';
+          barColor = 'bg-secondary-container';
+          textColor = 'text-secondary';
+        } else if (occCount >= 54) {
+          tierText = 'Crowded (31 seats full)';
+          iconName = 'groups';
+          barColor = 'bg-tertiary-container';
+          textColor = 'text-tertiary';
+        } else if (occCount >= 28) {
+          tierText = 'Standing Room (31 seats full)';
+          iconName = 'accessibility_new';
+          barColor = 'bg-tertiary';
+          textColor = 'text-tertiary';
+        }
+
+        occLabel.textContent = `${occCount} / ${maxCap} • ${tierText}`;
+        tierIcon.textContent = iconName;
+        tierIcon.className = `material-symbols-outlined text-base ${textColor}`;
+        occPct.className = `font-label text-xs font-bold tabular-nums ${textColor}`;
+        occBar.className = `h-full rounded-full transition-all duration-300 ${barColor}`;
+
+        packetPreview.textContent = `{ "busId": "R2-04", "in": ${inCount}, "out": ${outCount}, "occ": ${occCount} }`;
+      }
+
+      document.querySelectorAll('.override-btn').forEach(btn => {
+        btn.addEventListener('click', () => {
+          const delta = parseInt(btn.getAttribute('data-delta'), 10);
+          if (delta > 0) {
+            inCount += delta;
+          } else {
+            outCount += Math.abs(delta);
+          }
+          occCount += delta;
+          updateUI();
+        });
+      });
+
+      document.getElementById('btn-reset').addEventListener('click', () => {
+        inCount = 18;
+        outCount = 6;
+        occCount = 52;
+        updateUI();
+      });
+
+      document.querySelectorAll('.cam-pill').forEach(pill => {
+        pill.addEventListener('click', () => {
+          document.querySelectorAll('.cam-pill').forEach(p => {
+            p.className = 'cam-pill min-h-[44px] rounded-xl border border-outline-variant bg-surface-container-low text-on-surface-variant text-xs font-semibold hover:bg-surface-container transition-colors active:scale-95';
+          });
+          pill.className = 'cam-pill min-h-[44px] rounded-xl border border-primary bg-primary-container text-on-primary-container text-xs font-bold shadow-sm transition-colors active:scale-95';
+        });
+      });
+
+      document.getElementById('btn-swap').addEventListener('click', () => {
+        swapped = !swapped;
+        const badgeIn = document.getElementById('badge-in');
+        const badgeOut = document.getElementById('badge-out');
+        if (swapped) {
+          badgeIn.textContent = '↓ IN';
+          badgeOut.textContent = '↑ OUT';
+        } else {
+          badgeIn.textContent = '↑ IN';
+          badgeOut.textContent = '↓ OUT';
+        }
+      });
+
+      document.getElementById('btn-flip').addEventListener('click', () => {
+        const line = document.getElementById('tripwire-line');
+        line.classList.toggle('rotate-90');
+      });
+    })();
+  </script>
+</body></html>

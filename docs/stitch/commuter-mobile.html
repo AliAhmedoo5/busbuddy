@@ -1,0 +1,261 @@
+<!DOCTYPE html>
+
+<html class="dark" lang="en"><head>
+<meta charset="utf-8"/>
+<meta content="width=device-width, initial-scale=1.0, viewport-fit=cover" name="viewport"/>
+<title>BusBuddy KARACHI — Commuter App</title>
+<link href="https://fonts.googleapis.com" rel="preconnect"/>
+<link crossorigin="" href="https://fonts.gstatic.com" rel="preconnect"/>
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&amp;family=JetBrains+Mono:wght@500;700&amp;family=Space+Grotesk:wght@600;700&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&amp;display=swap" rel="stylesheet"/>
+<script src="https://cdn.tailwindcss.com?plugins=forms,container-queries"></script>
+<script id="tailwind-config">
+    tailwind.config = {
+      darkMode: "class",
+      theme: {
+        extend: {
+          "colors": {
+            "error-container": "#93000a",
+            "on-background": "#e1e2e7",
+            "on-secondary-container": "#ffc7c4",
+            "on-primary-fixed": "#00210e",
+            "inverse-on-surface": "#2e3134",
+            "surface-dim": "#111417",
+            "primary-fixed-dim": "#63de90",
+            "primary-fixed": "#80fbaa",
+            "inverse-surface": "#e1e2e7",
+            "surface-container-low": "#191c1f",
+            "surface": "#111417",
+            "on-primary": "#00391b",
+            "on-secondary": "#68000e",
+            "outline": "#879488",
+            "on-primary-fixed-variant": "#00522a",
+            "on-tertiary-fixed-variant": "#653e00",
+            "on-error-container": "#ffdad6",
+            "on-tertiary": "#472a00",
+            "secondary-fixed": "#ffdad7",
+            "surface-container": "#1d2023",
+            "error": "#ffb4ab",
+            "inverse-primary": "#006d3a",
+            "surface-tint": "#63de90",
+            "surface-variant": "#323538",
+            "secondary-container": "#bb0021",
+            "surface-bright": "#37393d",
+            "surface-container-highest": "#323538",
+            "background": "#111417",
+            "on-error": "#690005",
+            "secondary-fixed-dim": "#ffb3af",
+            "primary-container": "#1da55e",
+            "tertiary-fixed": "#ffddb8",
+            "tertiary": "#ffb95f",
+            "primary": "#63de90",
+            "tertiary-container": "#ca8100",
+            "on-surface-variant": "#bccabc",
+            "on-surface": "#e1e2e7",
+            "surface-container-high": "#272a2e",
+            "on-secondary-fixed": "#410005",
+            "on-primary-container": "#003117",
+            "on-tertiary-fixed": "#2a1700",
+            "tertiary-fixed-dim": "#ffb95f",
+            "secondary": "#ffb3af",
+            "outline-variant": "#3e4a3f",
+            "on-secondary-fixed-variant": "#930017",
+            "on-tertiary-container": "#3e2400",
+            "surface-container-lowest": "#0b0e11"
+          },
+          "borderRadius": {
+            "DEFAULT": "0.25rem",
+            "lg": "0.5rem",
+            "xl": "0.75rem",
+            "full": "9999px"
+          },
+          "spacing": {},
+          "fontFamily": {
+            "headline": [
+              "Space Grotesk"
+            ],
+            "display": [
+              "Space Grotesk"
+            ],
+            "body": [
+              "Inter"
+            ],
+            "label": [
+              "JetBrains Mono"
+            ]
+          },
+          "fontSize": {}
+        },
+      },
+    }
+  </script>
+<style>
+    :root {
+      color-scheme: light dark;
+    }
+    .led-matrix {
+      color-scheme: only dark;
+    }
+    .tabular-nums {
+      font-variant-numeric: tabular-nums;
+    }
+    @keyframes glide-gl {
+      0%, 100% { transform: translate(0px, 0px); }
+      50% { transform: translate(28px, -10px); }
+    }
+    @keyframes glide-r2 {
+      0%, 100% { transform: translate(0px, 0px); }
+      50% { transform: translate(-24px, 12px); }
+    }
+    @keyframes pulse-pin {
+      0%, 100% { transform: scale(1); opacity: 0.75; }
+      50% { transform: scale(1.6); opacity: 0; }
+    }
+    .animate-glide-gl {
+      animation: glide-gl 7s ease-in-out infinite;
+    }
+    .animate-glide-r2 {
+      animation: glide-r2 8s ease-in-out infinite;
+    }
+    .animate-pulse-pin {
+      animation: pulse-pin 2.4s cubic-bezier(0.4, 0, 0.6, 1) infinite;
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .animate-glide-gl, .animate-glide-r2, .animate-pulse-pin {
+        animation: none;
+      }
+    }
+    .no-scrollbar::-webkit-scrollbar {
+      display: none;
+    }
+    .no-scrollbar {
+      -ms-overflow-style: none;
+      scrollbar-width: none;
+    }
+  </style>
+<style>
+    body {
+      min-height: max(884px, 100dvh);
+    }
+  </style>
+</head>
+<body class="bg-surface-container-lowest text-on-surface font-body antialiased selection:bg-primary selection:text-on-primary">
+<!-- Desktop / Tablet TopNavBar (hidden on mobile, adheres to Shared Components JSON) -->
+<header class="hidden md:flex sticky top-0 w-full z-50 bg-surface-container-lowest dark:bg-surface-container-lowest items-center justify-between px-4 md:px-6 h-16 max-w-full">
+<div class="flex items-center gap-6">
+<div class="flex items-center gap-2.5">
+<span class="flex h-3 w-3 rounded-full bg-secondary-container ring-2 ring-primary-container"></span>
+<span class="font-headline text-lg font-bold tracking-tight text-on-surface dark:text-on-surface">BusBuddy KARACHI</span>
+</div>
+<nav class="flex items-center gap-5 text-sm">
+<a class="text-primary dark:text-primary font-bold border-b-2 border-primary dark:border-primary pb-1" href="#">Commuter</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Edge Sensor</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Control Room</a>
+<a class="text-on-surface-variant dark:text-on-surface-variant hover:text-on-surface dark:hover:text-on-surface transition-colors duration-150" href="#">Judge Split</a>
+</nav>
+</div>
+<div class="flex items-center gap-2">
+<button aria-label="Weather" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-xl">partly_cloudy_day</span>
+</button>
+<button aria-label="Translate" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-xl">translate</span>
+</button>
+<button aria-label="Dark mode" class="p-2 rounded-lg text-on-surface-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 active:scale-95" type="button">
+<span class="material-symbols-outlined text-xl">dark_mode</span>
+</button>
+<button class="px-3 py-1.5 rounded-lg text-xs font-medium text-on-surface-variant border border-outline-variant hover:bg-surface-container hover:text-on-surface transition-colors duration-150 active:scale-95" type="button">Reset Demo</button>
+<button class="px-3.5 py-1.5 rounded-lg text-xs font-semibold bg-primary-container text-on-primary-container hover:opacity-90 transition-opacity active:scale-95" onclick="document.getElementById('pair-dialog').showModal()" type="button">Pair Phone</button>
+</div>
+</header>
+<!-- Mobile-First Commuter App Viewport -->
+<main class="relative mx-auto w-full max-w-md h-[884px] md:h-[calc(100dvh-4rem)] flex flex-col overflow-hidden bg-surface-container-lowest md:border-x md:border-outline-variant">
+<!-- Upper 38% Visible Full-Bleed Dark Karachi Vector Map -->
+<section class="relative h-[335px] w-full shrink-0 overflow-hidden bg-surface-container-lowest">
+<div class="absolute inset-0 bg-gradient-to-b from-surface-container-lowest/70 via-transparent to-surface-container-lowest/90 pointer-events-none"></div>
+<!-- Floating Compact Top Bar (Mobile) -->
+<div class="relative z-20 flex items-center justify-between gap-1.5 px-3 pt-[max(0.75rem,env(safe-area-inset-top))] md:hidden"><div class="flex items-center gap-1.5 bg-surface-container/90 backdrop-blur-md border border-outline-variant rounded-full pl-2 pr-2.5 py-1 min-h-[36px] shrink-0 whitespace-nowrap"><span class="flex items-center shrink-0"><span class="w-2.5 h-2.5 rounded-full bg-secondary-container"></span><span class="w-2.5 h-2.5 rounded-full bg-primary-container -ml-1"></span></span><span class="font-headline font-bold text-xs tracking-tight text-on-surface">BusBuddy</span></div><div class="flex items-center gap-1 shrink-0"><div class="flex items-center gap-1 bg-surface-container/90 backdrop-blur-md border border-outline-variant rounded-full px-2.5 py-1 min-h-[36px] text-[11px] font-label tabular-nums text-on-surface whitespace-nowrap"><span class="material-symbols-outlined text-sm text-tertiary">partly_cloudy_day</span><span>29°C</span></div><button aria-label="Toggle Urdu subtitles" class="flex items-center justify-center bg-surface-container/90 backdrop-blur-md border border-outline-variant rounded-full px-2.5 min-h-[36px] text-[11px] font-medium text-on-surface hover:bg-surface-container-high active:scale-95 transition-transform whitespace-nowrap" id="lang-toggle-btn" onclick="toggleLanguage()" type="button"><span id="lang-label">EN | <span dir="rtl" lang="ur">اردو</span></span></button><button aria-label="Toggle Dark or Daylight mode" class="flex items-center justify-center w-9 h-9 shrink-0 bg-surface-container/90 backdrop-blur-md border border-outline-variant rounded-full text-on-surface hover:bg-surface-container-high active:scale-95 transition-transform" onclick="document.documentElement.classList.toggle('dark')" type="button"><span class="material-symbols-outlined text-base">dark_mode</span></button><button aria-label="Pair Phone via QR" class="flex items-center justify-center w-9 h-9 shrink-0 bg-primary-container text-on-primary-container border border-primary/40 rounded-full hover:opacity-90 active:scale-95 transition-transform" onclick="document.getElementById('pair-dialog').showModal()" type="button"><span class="material-symbols-outlined text-base">qr_code_2</span></button></div></div>
+<!-- Transit Corridors Overlay (Green Line & R2) -->
+<div class="absolute inset-0 pointer-events-none"><svg class="w-full h-full" preserveaspectratio="xMidYMid slice" viewbox="0 0 448 335" xmlns="http://www.w3.org/2000/svg"><rect fill="#0B0F14" height="335" width="448"></rect><g fill="none" stroke="#121821" stroke-width="1.2"><path d="M-20 40 L470 75 M-20 95 L470 130 M-20 150 L470 185 M-20 210 L470 245 M-20 270 L470 305"></path><path d="M45 -10 L15 350 M115 -10 L85 350 M185 -10 L155 350 M255 -10 L225 350 M325 -10 L295 350 M395 -10 L365 350"></path></g><g fill="none" stroke="#1B2432" stroke-linecap="round" stroke-width="2.5"><path d="M-10 120 Q 140 130 220 175 T 460 220"></path><path d="M210 -10 Q 225 110 215 175 T 185 345"></path><path d="M30 290 Q 140 210 230 165 T 420 55"></path></g><text fill="#4A5568" font-family="Inter, sans-serif" font-size="9" font-weight="600" letter-spacing="1.5" x="68" y="88">NAZIMABAD</text><text fill="#4A5568" font-family="Inter, sans-serif" font-size="9" font-weight="600" letter-spacing="1.5" x="310" y="118">GULSHAN</text><text fill="#4A5568" font-family="Inter, sans-serif" font-size="9" font-weight="600" letter-spacing="1.5" x="82" y="258">PECHS</text><text fill="#4A5568" font-family="Inter, sans-serif" font-size="9" font-weight="600" letter-spacing="1.5" x="318" y="268">KORANGI RD</text><path d="M 25 235 Q 125 205 215 175 T 415 80" fill="none" stroke="#009B55" stroke-linecap="round" stroke-opacity="0.9" stroke-width="3.5"></path><path d="M 40 145 Q 145 155 215 175 T 425 230" fill="none" stroke="#D92332" stroke-linecap="round" stroke-opacity="0.9" stroke-width="3.5"></path></svg><div class="absolute top-[52%] left-[48%] -translate-x-1/2 -translate-y-1/2 flex flex-col items-center"><div class="relative flex items-center justify-center"><span class="absolute w-7 h-7 rounded-full bg-primary/40 animate-pulse-pin"></span><span class="w-3.5 h-3.5 rounded-full bg-primary border-2 border-surface-container-lowest"></span></div><div class="mt-1 px-2 py-0.5 rounded bg-surface-container-lowest/90 border border-outline-variant text-center"><p class="text-[11px] font-headline font-bold text-on-surface leading-tight whitespace-nowrap">Baloch Colony</p><p class="urdu-sub text-[10px] text-primary leading-tight whitespace-nowrap" dir="rtl" lang="ur">بلوچ کالونی</p></div></div><div class="animate-glide-gl absolute top-[34%] left-[24%] flex items-center gap-1 px-2 py-0.5 rounded-full bg-primary-container text-on-primary-container border border-primary text-[10px] font-label font-bold tabular-nums shadow-md whitespace-nowrap"><span class="material-symbols-outlined text-xs">navigation</span><span>GL-02</span></div><div class="animate-glide-r2 absolute top-[62%] left-[64%] flex items-center gap-1 px-2 py-0.5 rounded-full bg-secondary-container text-on-secondary-container border border-secondary/50 text-[10px] font-label font-bold tabular-nums shadow-md whitespace-nowrap"><span class="material-symbols-outlined text-xs">navigation</span><span>R2-04</span></div></div>
+</section>
+<!-- Elevated Collapsible Bottom Sheet -->
+<section class="relative z-10 -mt-5 flex-1 flex flex-col bg-surface-container-low rounded-t-2xl border-t border-outline-variant overflow-hidden">
+<!-- Drag Handle Bar -->
+<div class="flex justify-center pt-2.5 pb-1.5 shrink-0">
+<div class="w-10 h-1 rounded-full bg-outline-variant"></div>
+</div>
+<!-- Scrollable Sheet Content -->
+<div class="flex-1 overflow-y-auto px-3.5 pb-3 space-y-3 no-scrollbar"><div class="grid grid-cols-2 p-1 rounded-xl bg-surface-container-lowest border border-outline-variant"><button class="min-h-[36px] rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors" id="tab-stop" onclick="switchTab('stop')" type="button">At This Stop</button><button class="min-h-[36px] rounded-lg text-xs font-bold bg-surface-container-high text-on-surface border border-outline-variant transition-colors" id="tab-plan" onclick="switchTab('plan')" type="button">Plan Trip</button></div><div class="flex items-center gap-2.5 px-3 min-h-[40px] rounded-xl bg-surface-container border border-outline-variant"><span class="material-symbols-outlined text-lg text-primary shrink-0">route</span><input aria-label="Origin to Destination" class="w-full bg-transparent border-0 p-0 text-xs font-medium text-on-surface placeholder:text-on-surface-variant focus:ring-0" id="trip-input" type="text" value="Naya Nazimabad → Zaitoon Ashraf IT Park"/><button aria-label="Swap route" class="p-1 text-on-surface-variant hover:text-on-surface" type="button"><span class="material-symbols-outlined text-base">swap_vert</span></button></div><div class="flex items-center gap-1.5 overflow-x-auto no-scrollbar"><button class="scenario-chip shrink-0 min-h-[32px] px-2.5 rounded-full text-[11px] font-medium bg-primary-container/20 text-primary border border-primary/50 whitespace-nowrap active:scale-95 transition-transform" onclick="selectScenario(this, 'Naya Nazimabad → Zaitoon Ashraf IT Park')" type="button">Naya Nazimabad → Zaitoon</button><button class="scenario-chip shrink-0 min-h-[32px] px-2.5 rounded-full text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant hover:text-on-surface whitespace-nowrap active:scale-95 transition-transform" onclick="selectScenario(this, 'KU → Clifton')" type="button">KU → Clifton</button><button class="scenario-chip shrink-0 min-h-[32px] px-2.5 rounded-full text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant hover:text-on-surface whitespace-nowrap active:scale-95 transition-transform" onclick="selectScenario(this, 'Baloch Colony Stop')" type="button">Baloch Colony Stop</button></div><div class="flex items-center gap-2 px-3 py-1 rounded-lg bg-surface-container/60 border border-outline-variant text-[11px] text-on-surface-variant"><span class="material-symbols-outlined text-sm text-tertiary">electric_rickshaw</span><span>3.5 km feeder to Sakhi Hasan</span></div><article class="rounded-xl bg-surface-container border border-outline-variant overflow-hidden"><div class="flex items-center justify-between px-3 py-2 bg-primary-container text-on-primary-container"><div><h2 class="font-headline font-bold text-sm tracking-tight leading-tight">GL • GREEN LINE BRT</h2><p class="text-[11px] font-medium opacity-90">Surjani ↔ Numaish</p></div><div class="led-matrix px-2.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant"><span class="font-label font-bold text-sm tabular-nums text-tertiary tracking-wider">05 MIN</span></div></div><div class="p-2.5 space-y-2"><div class="flex items-center justify-between gap-3"><div aria-hidden="true" class="flex items-center gap-0.5 shrink-0"><div class="w-9 h-4 rounded-l-md bg-primary-container/30 border border-primary/60 flex items-center justify-around px-1"><span class="w-1.5 h-1.5 rounded-sm bg-primary/70"></span><span class="w-1.5 h-1.5 rounded-sm bg-primary/70"></span></div><div class="w-1 h-3 bg-outline-variant"></div><div class="w-9 h-4 rounded-r-md bg-primary-container/30 border border-primary/60 flex items-center justify-around px-1"><span class="w-1.5 h-1.5 rounded-sm bg-primary/70"></span><span class="w-2 h-1.5 rounded-sm bg-tertiary"></span></div></div><span class="font-label text-xs font-medium tabular-nums text-on-surface">Breeze Fare Rs. 55</span></div><div class="space-y-1"><div class="grid grid-cols-4 gap-1 h-1.5"><div class="rounded-full bg-tertiary"></div><div class="rounded-full bg-tertiary"></div><div class="rounded-full bg-surface-container-highest"></div><div class="rounded-full bg-surface-container-highest"></div></div><div class="flex items-center gap-1.5 text-xs text-tertiary font-medium"><span class="material-symbols-outlined text-base">accessibility_new</span><span class="font-label tabular-nums">48 / 150 • Standing Room</span></div></div></div></article><article class="rounded-xl bg-surface-container border border-outline-variant overflow-hidden"><div class="flex items-center justify-between px-3 py-2 bg-secondary-container text-on-secondary-container"><div class="flex items-center gap-2"><h2 class="font-headline font-bold text-sm tracking-tight leading-tight">R2 • PEOPLES RED BUS</h2><span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-surface-container-lowest/80 text-secondary border border-secondary/40"><span class="material-symbols-outlined text-xs">female</span>Pink Bus</span></div><div class="led-matrix px-2.5 py-0.5 rounded bg-surface-container-lowest border border-outline-variant"><span class="font-label font-bold text-sm tabular-nums text-tertiary tracking-wider">07 MIN</span></div></div><div class="p-2.5 space-y-2"><div class="flex items-center justify-between gap-2"><div aria-hidden="true" class="w-14 h-4 rounded-md bg-secondary-container/30 border border-secondary/60 flex items-center justify-around px-1 shrink-0"><span class="w-2 h-1.5 rounded-sm bg-secondary/70"></span><span class="w-2 h-1.5 rounded-sm bg-secondary/70"></span><span class="w-2 h-1.5 rounded-sm bg-tertiary"></span></div><div class="flex items-center gap-1.5 text-[11px] font-label tabular-nums"><span class="text-on-surface font-medium">PBS Fare Rs. 80</span><span class="text-on-surface-variant">•</span><span class="text-on-surface-variant">Rickshaw Rs. 290–340</span></div></div><div class="space-y-1.5"><div class="grid grid-cols-4 gap-1 h-1.5"><div class="rounded-full bg-tertiary"></div><div class="rounded-full bg-tertiary"></div><div class="rounded-full bg-tertiary/60"></div><div class="rounded-full bg-surface-container-highest"></div></div><div class="flex items-center justify-between gap-2 flex-wrap"><div class="flex items-center gap-1.5 text-xs text-tertiary font-medium"><span class="material-symbols-outlined text-base">accessibility_new</span><span class="font-label tabular-nums">52 / 80 • Standing</span></div><span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-label font-bold bg-primary-container/20 text-primary border border-primary/50">WAIT • Save Rs. 185</span></div></div></div></article></div>
+</section>
+<!-- Sticky Bottom Gemini Voice & Text Dock -->
+<footer class="shrink-0 bg-surface-container-lowest border-t border-outline-variant px-3.5 pt-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))]">
+<div class="flex items-center gap-2.5">
+<!-- Prominent 44x44px Microphone Button -->
+<button aria-label="Ask BusBuddy Gemini by voice" class="w-11 h-11 shrink-0 rounded-full bg-primary-container text-on-primary-container flex items-center justify-center border border-primary/50 hover:opacity-90 active:scale-95 transition-transform" onclick="triggerVoiceQuery()" type="button">
+<span class="material-symbols-outlined text-xl">mic</span>
+</button>
+<div class="flex-1 min-w-0 space-y-1">
+<!-- Compact Query Chip -->
+<div class="flex items-center gap-1.5">
+<span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-surface-container border border-outline-variant text-[11px] text-on-surface-variant">
+<span class="material-symbols-outlined text-xs text-primary">auto_awesome</span>
+<span>"R2 kitni bhari hai?"</span>
+</span>
+</div>
+<!-- Short Telegraph Reply -->
+<p class="text-xs font-label tabular-nums text-on-surface truncate" id="gemini-reply">
+            R2-04: 7 min, 52/80 Standing. Save Rs. 185. <span class="text-primary font-bold">WAIT.</span>
+</p>
+</div>
+</div>
+</footer>
+</main>
+<!-- Native <dialog> for QR Pairing Room Modal -->
+<dialog class="bg-surface-container text-on-surface border border-outline-variant rounded-2xl p-5 max-w-xs w-full backdrop:bg-surface-container-lowest/80" id="pair-dialog">
+<div class="flex items-center justify-between mb-3">
+<h3 class="font-headline font-bold text-base">Pair Phone</h3>
+<button aria-label="Close" class="p-1.5 rounded-lg text-on-surface-variant hover:bg-surface-container-high" onclick="document.getElementById('pair-dialog').close()" type="button">
+<span class="material-symbols-outlined text-lg">close</span>
+</button>
+</div>
+<div class="flex flex-col items-center text-center space-y-3">
+<div class="w-36 h-36 rounded-xl bg-surface-container-lowest border border-outline-variant flex items-center justify-center">
+<span class="material-symbols-outlined text-6xl text-primary">qr_code_2</span>
+</div>
+<p class="text-xs text-on-surface-variant">Scan to sync your Karachi Commuter pass &amp; live stop alerts.</p>
+<button class="w-full min-h-[44px] rounded-xl bg-primary-container text-on-primary-container font-semibold text-xs" onclick="document.getElementById('pair-dialog').close()" type="button">Done</button>
+</div>
+</dialog>
+<script>
+    function switchTab(tab) {
+      const stopBtn = document.getElementById('tab-stop');
+      const planBtn = document.getElementById('tab-plan');
+      if (tab === 'stop') {
+        stopBtn.className = 'min-h-[40px] rounded-lg text-xs font-bold bg-surface-container-high text-on-surface border border-outline-variant transition-colors';
+        planBtn.className = 'min-h-[40px] rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors';
+      } else {
+        planBtn.className = 'min-h-[40px] rounded-lg text-xs font-bold bg-surface-container-high text-on-surface border border-outline-variant transition-colors';
+        stopBtn.className = 'min-h-[40px] rounded-lg text-xs font-medium text-on-surface-variant hover:text-on-surface transition-colors';
+      }
+    }
+
+    function selectScenario(el, routeText) {
+      document.getElementById('trip-input').value = routeText;
+      document.querySelectorAll('.scenario-chip').forEach(chip => {
+        chip.className = 'scenario-chip shrink-0 min-h-[36px] px-3 rounded-full text-[11px] font-medium bg-surface-container text-on-surface-variant border border-outline-variant hover:text-on-surface whitespace-nowrap active:scale-95 transition-transform';
+      });
+      el.className = 'scenario-chip shrink-0 min-h-[36px] px-3 rounded-full text-[11px] font-medium bg-primary-container/20 text-primary border border-primary/50 whitespace-nowrap active:scale-95 transition-transform';
+    }
+
+    function toggleLanguage() {
+      const subs = document.querySelectorAll('.urdu-sub');
+      subs.forEach(el => el.classList.toggle('hidden'));
+    }
+
+    function triggerVoiceQuery() {
+      const reply = document.getElementById('gemini-reply');
+      reply.innerHTML = 'Listening... <span class="text-primary font-bold">R2-04: 7 min, 52/80 Standing. WAIT.</span>';
+    }
+  </script>
+</body></html>
