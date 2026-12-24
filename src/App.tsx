@@ -1,36 +1,10 @@
 import { useApp } from './state/AppProvider';
+import { QrPairingModal } from './components/QrPairingModal';
 import { TopNavBar } from './components/TopNavBar';
 import { CommuterView } from './views/CommuterView';
 import { ControlRoomView } from './views/ControlRoomView';
 import { EdgeSensorView } from './views/EdgeSensorView';
-
-function ViewPlaceholder({
-  title,
-  description,
-  testId,
-}: {
-  title: string;
-  description: string;
-  testId: string;
-}) {
-  const { buses } = useApp();
-  return (
-    <section
-      className="mx-auto flex w-full max-w-4xl flex-1 flex-col gap-4 p-4 sm:p-6"
-      data-testid={testId}
-    >
-      <h1 className="font-display text-2xl font-bold">{title}</h1>
-      <div className="surface-card rounded-xl p-5">
-        <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          {description}
-        </p>
-        <p className="font-mono-tabular mt-3 text-sm font-semibold">
-          Live fleet connected: {buses.length} active buses
-        </p>
-      </div>
-    </section>
-  );
-}
+import { JudgeSplitView } from './views/JudgeSplitView';
 
 export function AppShell() {
   const { currentPath } = useApp();
@@ -42,14 +16,9 @@ export function AppShell() {
         {currentPath === '/' && <CommuterView />}
         {currentPath === '/sensor' && <EdgeSensorView />}
         {currentPath === '/control' && <ControlRoomView />}
-        {currentPath === '/demo' && (
-          <ViewPlaceholder
-            title="Judge Split-Screen Demo"
-            description="Side-by-side Edge Sensor and Commuter App demo with QR Pairing Room. Arrives in Batch 3."
-            testId="demo-view-placeholder"
-          />
-        )}
+        {currentPath === '/demo' && <JudgeSplitView />}
       </main>
+      <QrPairingModal />
     </div>
   );
 }

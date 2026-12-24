@@ -4,7 +4,11 @@ import { KarachiMap } from '../components/KarachiMap';
 import { PlanTripPanel } from '../components/PlanTripPanel';
 import { useApp } from '../state/AppProvider';
 
-export function CommuterView() {
+export interface CommuterViewProps {
+  embedded?: boolean;
+}
+
+export function CommuterView({ embedded = false }: CommuterViewProps) {
   const {
     buses,
     theme,
@@ -41,14 +45,26 @@ export function CommuterView() {
     setHighlightedStops(['baloch-colony']);
   };
 
+  const HeadingTag = embedded ? 'h2' : 'h1';
+
   return (
     <div
-      className="relative flex flex-1 flex-col overflow-hidden sm:flex-row"
-      style={{ minBlockSize: 'calc(100dvh - 4rem)' }}
+      className={
+        embedded
+          ? 'flex w-full flex-col gap-3 p-3 sm:p-4'
+          : 'relative flex flex-1 flex-col overflow-hidden sm:flex-row'
+      }
+      style={embedded ? undefined : { minBlockSize: 'calc(100dvh - 4rem)' }}
     >
-      <h1 className="sr-only">BusBuddy Karachi Commuter App</h1>
+      <HeadingTag className="sr-only">BusBuddy Karachi Commuter App</HeadingTag>
 
-      <div className="relative h-[45dvh] min-h-[260px] w-full flex-1 sm:h-auto">
+      <div
+        className={
+          embedded
+            ? 'surface-card relative h-[240px] w-full overflow-hidden rounded-xl'
+            : 'relative h-[45dvh] min-h-[260px] w-full flex-1 sm:h-auto'
+        }
+      >
         <KarachiMap
           buses={buses}
           theme={theme}
@@ -64,7 +80,7 @@ export function CommuterView() {
         />
       </div>
 
-      <CommuterSheet>
+      <CommuterSheet embedded={embedded}>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick scenarios">
           <button
             type="button"
