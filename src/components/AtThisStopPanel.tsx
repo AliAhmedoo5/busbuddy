@@ -1,9 +1,10 @@
-import { CORRIDORS, STOPS } from '../domain/catalog';
+import { STOPS } from '../domain/catalog';
 import { getArrivalsForStop } from '../domain/arrivals';
 import type { DirectionFilter } from '../domain/types';
 import { useApp } from '../state/AppProvider';
 import { BilingualText } from './BilingualText';
 import { CrowdTierBadge } from './CrowdTierBadge';
+import { FleetLiveryCard } from './FleetLiveryCard';
 import { LedEtaBadge } from './LedEtaBadge';
 
 const FILTER_OPTIONS: Array<{ value: DirectionFilter; label: string }> = [
@@ -113,92 +114,63 @@ export function AtThisStopPanel() {
             No approaching buses match this direction filter right now.
           </div>
         ) : (
-          arrivals.map((arrival) => {
-            const corridor = CORRIDORS[arrival.routeId];
-            const headerColor =
-              arrival.fleetType === 'green-line'
-                ? 'var(--fleet-green-line)'
-                : 'var(--fleet-pbs-red)';
+          arrivals.map((arrival) => (
+            <FleetLiveryCard
+              key={arrival.id}
+              routeId={arrival.routeId}
+              routeName={arrival.routeName}
+              fleetType={arrival.fleetType}
+              hasPinkBus={arrival.hasPinkBus}
+              subtitle={`Towards ${arrival.destinationLabel}`}
+              testId={`arrival-card-${arrival.routeId}`}
+              trailing={
+                <LedEtaBadge
+                  text={arrival.ledText}
+                  isUrgent={arrival.isAtStop || arrival.etaSeconds < 120}
+                  label={`${arrival.routeName} ${arrival.ledText}`}
+                />
+              }
+            >
+              <CrowdTierBadge
+                crowdTier={arrival.crowdTier}
+                occupancy={arrival.occupancy}
+                maxCapacity={arrival.maxCapacity}
+                fleetType={arrival.fleetType}
+              />
 
-            return (
-              <article
-                key={arrival.id}
-                className="route-card-container surface-card overflow-hidden rounded-xl"
-                data-testid={`arrival-card-${arrival.routeId}`}
+              <div
+                className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs"
+                style={{ borderColor: 'var(--border-hairline)' }}
               >
-                <div
-                  className="flex items-center justify-between gap-2 px-3 py-2 text-white"
-                  style={{ backgroundColor: headerColor }}
+                <span
+                  className="font-mono-tabular font-medium"
+                  style={{
+                    color: arrival.isAtStop
+                      ? '#F59E0B'
+                      : 'var(--text-secondary)',
+                  }}
                 >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex flex-wrap items-center gap-1.5">
-                      <span className="font-mono-tabular text-sm font-bold">
-                        {corridor.shortName}
-                      </span>
-                      <span className="truncate text-sm font-semibold">
-                        {arrival.routeName}
-                      </span>
-                      {arrival.hasPinkBus ? (
-                        <span
-                          className="rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold text-white"
-                          style={{ backgroundColor: 'var(--fleet-pink-bus)' }}
-                        >
-                          Pink Bus Route
-                        </span>
-                      ) : null}
-                    </div>
-                    <p className="truncate text-xs font-medium text-white/95">
-                      Towards {arrival.destinationLabel}
-                    </p>
-                  </div>
+                  {arrival.isAtStop
+                    ? arrival.atStopLabel
+                    : `${arrival.busId} • ${arrival.distanceKm.toFixed(1)} km away`}
+                </span>
 
-                  <LedEtaBadge
-                    text={arrival.ledText}
-                    isUrgent={arrival.isAtStop || arrival.etaSeconds < 120}
-                    label={`${arrival.routeName} ${arrival.ledText}`}
-                  />
-                </div>
-
-                <div className="flex flex-col gap-2 p-3">
-                  <CrowdTierBadge
-                    crowdTier={arrival.crowdTier}
-                    occupancy={arrival.occupancy}
-                    maxCapacity={arrival.maxCapacity}
-                    fleetType={arrival.fleetType}
-                  />
-
-                  <div className="flex flex-wrap items-center justify-between gap-2 border-t pt-2 text-xs" style={{ borderColor: 'var(--border-hairline)' }}>
-                    <span
-                      className="font-mono-tabular font-medium"
-                      style={{
-                        color: arrival.isAtStop
-                          ? '#F59E0B'
-                          : 'var(--text-secondary)',
-                      }}
-                    >
-                      {arrival.isAtStop
-                        ? arrival.atStopLabel
-                        : `${arrival.busId} • ${arrival.distanceKm.toFixed(1)} km away`}
-                    </span>
-
-                    <span
-                      className="rounded border px-1.5 py-0.5 font-mono-tabular text-[0.6875rem] font-semibold"
-                      style={{
-                        borderColor: arrival.freshness.isLiveVerified
-                          ? '#10B981'
-                          : 'var(--border-hairline)',
-                        color: arrival.freshness.isLiveVerified
-                          ? '#10B981'
-                          : 'var(--text-secondary)',
-                      }}
-                    >
-                      {arrival.freshness.label}
-                    </span>
-                  </div>
-                </div>
-              </article>
-            );
-          })
+                <span
+                  className="rounded border px-1.5 py-0.5 font-mono-tabular text-[0.6875rem] font-semibold"
+                  style={{
+                    borderColor: arrival.freshness.isLiveVerified
+                      ? '#10B981'
+                      : 'var(--border-hairline)',
+                    color: arrival.freshness.isLiveVerified
+                      ? '#10B981'
+                      : 'var(--text-secondary)',
+                  }}
+                >
+                  {arrival.freshness.label}
+                </span>
+              </div>
+            </FleetLiveryCard>
+          ))
         )}
       </div>
     </div>

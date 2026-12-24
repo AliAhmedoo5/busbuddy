@@ -1,27 +1,67 @@
 import { ArrowLeftRight, ArrowRight, Footprints, Navigation } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CORRIDORS, STOPS } from '../domain/catalog';
+import { STOPS } from '../domain/catalog';
 import { haversineKm } from '../domain/geo';
 import { getAllPlaces, placeCoords, resolvePlace } from '../domain/placeResolver';
 import { planTrip } from '../domain/routing';
+import type { FeederLeg, ThemeMode } from '../domain/types';
 import { computeVerdict } from '../domain/verdict';
 import { calculateFairRickshaw, fetchRoadDistanceKm } from '../services/rickshaw';
 import { useApp } from '../state/AppProvider';
 import { CrowdTierBadge } from './CrowdTierBadge';
+import { FleetLiveryCard } from './FleetLiveryCard';
 
-function verdictStyle(type: 'WAIT' | 'BORDERLINE' | 'SWITCH') {
+function verdictStyle(type: 'WAIT' | 'BORDERLINE' | 'SWITCH', theme: ThemeMode) {
+  const isLight = theme === 'light';
   if (type === 'WAIT') {
-    return { bg: '#064E3B', border: '#10B981', text: '#ECFDF5' };
+    return isLight
+      ? { bg: '#ECFDF5', border: '#059669', text: '#064E3B' }
+      : { bg: '#064E3B', border: '#10B981', text: '#ECFDF5' };
   }
   if (type === 'BORDERLINE') {
-    return { bg: '#451A03', border: '#F59E0B', text: '#FEF3C7' };
+    return isLight
+      ? { bg: '#FFFBEB', border: '#D97706', text: '#78350F' }
+      : { bg: '#451A03', border: '#F59E0B', text: '#FEF3C7' };
   }
-  return { bg: '#450A0A', border: '#EF4444', text: '#FEE2E2' };
+  return isLight
+    ? { bg: '#FEF2F2', border: '#DC2626', text: '#7F1D1D' }
+    : { bg: '#450A0A', border: '#EF4444', text: '#FEE2E2' };
+}
+
+function FeederLegRow({ feeder, testId }: { feeder: FeederLeg; testId: string }) {
+  const targetName =
+    feeder.kind === 'origin' ? feeder.stopName : feeder.placeName;
+  return (
+    <div
+      className="surface-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
+      data-testid={testId}
+    >
+      <span className="inline-flex items-center gap-1.5 font-medium">
+        {feeder.mode === 'walk' ? (
+          <Footprints className="size-3.5 text-emerald-500" aria-hidden="true" />
+        ) : (
+          <Navigation className="size-3.5 text-amber-500" aria-hidden="true" />
+        )}
+        <span>
+          {feeder.distanceKm.toFixed(1)} km{' '}
+          {feeder.mode === 'walk' ? 'walk' : 'feeder rickshaw'} to {targetName}
+        </span>
+      </span>
+      <span
+        className="font-mono-tabular font-semibold"
+        style={{ color: 'var(--text-secondary)' }}
+      >
+        {feeder.durationMin}m
+        {feeder.farePkr > 0 ? ` • Rs. ${feeder.farePkr}` : ''}
+      </span>
+    </div>
+  );
 }
 
 export function PlanTripPanel() {
   const {
     buses,
+    theme,
     originId,
     setOriginId,
     destinationId,
@@ -212,7 +252,7 @@ export function PlanTripPanel() {
         <div className="flex flex-col gap-2.5" aria-live="polite" data-testid="trip-result">
           {/* Verdict Banner */}
           {(() => {
-            const colors = verdictStyle(verdict.type);
+            const colors = verdictStyle(verdict.type, theme);
             return (
               <div
                 className="rounded-xl border p-3"
@@ -247,38 +287,11 @@ export function PlanTripPanel() {
 
           {/* Origin Feeder Leg */}
           {bestTrip.originFeeder ? (
-            <div
-              className="surface-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
-              data-testid="origin-feeder-leg"
-            >
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                {bestTrip.originFeeder.mode === 'walk' ? (
-                  <Footprints className="size-3.5 text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Navigation className="size-3.5 text-amber-400" aria-hidden="true" />
-                )}
-                <span>
-                  {bestTrip.originFeeder.distanceKm.toFixed(1)} km{' '}
-                  {bestTrip.originFeeder.mode === 'walk' ? 'walk' : 'feeder rickshaw'} to{' '}
-                  {bestTrip.originFeeder.stopName}
-                </span>
-              </span>
-              <span className="font-mono-tabular font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                {bestTrip.originFeeder.durationMin}m
-                {bestTrip.originFeeder.farePkr > 0
-                  ? ` • Rs. ${bestTrip.originFeeder.farePkr}`
-                  : ''}
-              </span>
-            </div>
+            <FeederLegRow feeder={bestTrip.originFeeder} testId="origin-feeder-leg" />
           ) : null}
 
           {/* Bus Legs */}
           {bestTrip.legs.map((leg, index) => {
-            const corridor = CORRIDORS[leg.routeId];
-            const headerColor =
-              leg.fleetType === 'green-line'
-                ? 'var(--fleet-green-line)'
-                : 'var(--fleet-pbs-red)';
             const fromStop = STOPS[leg.fromStopId];
             const toStop = STOPS[leg.toStopId];
 
@@ -297,90 +310,51 @@ export function PlanTripPanel() {
                   </div>
                 ) : null}
 
-                <article
-                  className="route-card-container surface-card overflow-hidden rounded-xl"
-                  data-testid={`trip-leg-${leg.routeId}`}
-                >
-                  <div
-                    className="flex items-center justify-between gap-2 px-3 py-2 text-white"
-                    style={{ backgroundColor: headerColor }}
-                  >
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="font-mono-tabular text-sm font-bold">
-                          {corridor.shortName}
-                        </span>
-                        <span className="text-xs font-semibold">{leg.routeName}</span>
-                        {leg.hasPinkBus ? (
-                          <span
-                            className="rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold text-white"
-                            style={{ backgroundColor: 'var(--fleet-pink-bus)' }}
-                          >
-                            Pink Bus Route
-                          </span>
-                        ) : null}
-                      </div>
-                      <p className="mt-0.5 inline-flex items-center gap-1 text-xs text-white/95">
-                        <span>{fromStop?.name}</span>
-                        <ArrowRight className="size-3" aria-hidden="true" />
-                        <span>{toStop?.name}</span>
-                      </p>
-                    </div>
+                <FleetLiveryCard
+                  routeId={leg.routeId}
+                  routeName={leg.routeName}
+                  fleetType={leg.fleetType}
+                  hasPinkBus={leg.hasPinkBus}
+                  testId={`trip-leg-${leg.routeId}`}
+                  subtitle={
+                    <span className="inline-flex items-center gap-1">
+                      <span>{fromStop?.name}</span>
+                      <ArrowRight className="size-3" aria-hidden="true" />
+                      <span>{toStop?.name}</span>
+                    </span>
+                  }
+                  trailing={
                     <span className="hardware-led font-mono-tabular rounded px-2 py-1 text-xs font-bold">
                       Rs. {leg.farePkr}
                     </span>
+                  }
+                >
+                  <CrowdTierBadge
+                    crowdTier={leg.crowdTier}
+                    occupancy={leg.occupancy}
+                    maxCapacity={leg.maxCapacity}
+                    fleetType={leg.fleetType}
+                  />
+                  <div
+                    className="font-mono-tabular flex flex-wrap items-center justify-between gap-2 text-xs"
+                    style={{ color: 'var(--text-secondary)' }}
+                  >
+                    <span>
+                      Wait {leg.waitMin}m • Ride {leg.rideMin}m ({leg.distanceKm.toFixed(1)} km)
+                    </span>
+                    <span>{leg.freshness.label}</span>
                   </div>
-
-                  <div className="flex flex-col gap-2 p-3">
-                    <CrowdTierBadge
-                      crowdTier={leg.crowdTier}
-                      occupancy={
-                        buses.find((b) => b.busId === leg.busId)?.occupancy ??
-                        Math.round(leg.crowdTier.fillRatio * (leg.fleetType === 'green-line' ? 150 : 80))
-                      }
-                      maxCapacity={leg.fleetType === 'green-line' ? 150 : 80}
-                      fleetType={leg.fleetType}
-                    />
-                    <div
-                      className="font-mono-tabular flex flex-wrap items-center justify-between gap-2 text-xs"
-                      style={{ color: 'var(--text-secondary)' }}
-                    >
-                      <span>
-                        Wait {leg.waitMin}m • Ride {leg.rideMin}m ({leg.distanceKm.toFixed(1)} km)
-                      </span>
-                      <span>{leg.freshness.label}</span>
-                    </div>
-                  </div>
-                </article>
+                </FleetLiveryCard>
               </div>
             );
           })}
 
           {/* Destination Feeder Leg */}
           {bestTrip.destinationFeeder ? (
-            <div
-              className="surface-card flex items-center justify-between gap-2 rounded-lg px-3 py-2 text-xs"
-              data-testid="destination-feeder-leg"
-            >
-              <span className="inline-flex items-center gap-1.5 font-medium">
-                {bestTrip.destinationFeeder.mode === 'walk' ? (
-                  <Footprints className="size-3.5 text-emerald-400" aria-hidden="true" />
-                ) : (
-                  <Navigation className="size-3.5 text-amber-400" aria-hidden="true" />
-                )}
-                <span>
-                  {bestTrip.destinationFeeder.distanceKm.toFixed(1)} km{' '}
-                  {bestTrip.destinationFeeder.mode === 'walk' ? 'walk' : 'feeder rickshaw'} to{' '}
-                  {bestTrip.destinationFeeder.placeName}
-                </span>
-              </span>
-              <span className="font-mono-tabular font-semibold" style={{ color: 'var(--text-secondary)' }}>
-                {bestTrip.destinationFeeder.durationMin}m
-                {bestTrip.destinationFeeder.farePkr > 0
-                  ? ` • Rs. ${bestTrip.destinationFeeder.farePkr}`
-                  : ''}
-              </span>
-            </div>
+            <FeederLegRow
+              feeder={bestTrip.destinationFeeder}
+              testId="destination-feeder-leg"
+            />
           ) : null}
 
           <div

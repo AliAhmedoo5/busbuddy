@@ -1,9 +1,10 @@
-import { CORRIDORS, STOPS } from './catalog';
+import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog';
 import { getArrivalsForStop } from './arrivals';
-import { worstCrowdTier } from './crowdTier';
+import { classifyCrowdTier, worstCrowdTier } from './crowdTier';
 import { calculateBusLegFarePkr, calculateFeederLeg } from './fares';
 import { distanceBetweenStopsOnCorridorKm } from './geo';
 import { resolvePlace } from './placeResolver';
+import { isKarachiPeakHour } from '../services/rickshaw';
 import type {
   BusLeg,
   CorridorId,
@@ -76,6 +77,9 @@ function buildBusLeg(
     options.rainBufferMin;
   const farePkr = calculateBusLegFarePkr(corridor.fleetType, segment.distanceKm);
 
+  const spec = FLEET_SPECS[corridor.fleetType];
+  const fallbackOccupancy = Math.round(spec.seatedCapacity * 0.75);
+
   return {
     routeId: corridor.id,
     routeName: corridor.name,
@@ -92,16 +96,9 @@ function buildBusLeg(
     waitMin,
     rideMin,
     farePkr,
-    crowdTier: chosen?.crowdTier ?? {
-      id: 'standing-room',
-      label: 'Standing Room',
-      displayLabel: 'Standing Room',
-      severity: 1,
-      color: '#F59E0B',
-      isOverloaded: false,
-      overloadBy: 0,
-      fillRatio: 0.45,
-    },
+    crowdTier: chosen?.crowdTier ?? classifyCrowdTier(fallbackOccupancy, corridor.fleetType),
+    occupancy: chosen?.occupancy ?? fallbackOccupancy,
+    maxCapacity: chosen?.maxCapacity ?? spec.maxCapacity,
     freshness: chosen?.freshness ?? {
       source: 'scheduled',
       label: 'Scheduled Est.',
@@ -130,10 +127,11 @@ export function planTrip(
     return [];
   }
 
+  const nowMs = options.nowMs ?? Date.now();
   const opts = {
     rainBufferMin: options.rainBufferMin ?? 0,
-    nowMs: options.nowMs ?? Date.now(),
-    isPeakHour: options.isPeakHour ?? true,
+    nowMs,
+    isPeakHour: options.isPeakHour ?? isKarachiPeakHour(nowMs),
   };
 
   const originStop = STOPS[origin.nearestStopId];

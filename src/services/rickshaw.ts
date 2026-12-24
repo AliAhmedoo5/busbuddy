@@ -69,7 +69,7 @@ export function calculateFairRickshaw(params: {
 
   const conditionParts: string[] = [];
   if (isRaining) conditionParts.push('Rain 1.2×');
-  if (isPeakHour && !isRaining) conditionParts.push('Peak 1.2×');
+  if (isPeakHour) conditionParts.push(isRaining ? 'Peak' : 'Peak 1.2×');
   const conditionText = conditionParts.length > 0 ? conditionParts.join(' • ') : 'Clear';
 
   return {

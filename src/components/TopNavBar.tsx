@@ -74,7 +74,7 @@ export function TopNavBar() {
               type="button"
               onClick={() => navigate(tab.path)}
               aria-current={isActive ? 'page' : undefined}
-              className="touch-target min-block-size rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:text-sm"
+              className="touch-target rounded-md border px-2.5 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-amber-400 sm:text-sm"
               style={{
                 backgroundColor: isActive
                   ? 'var(--fleet-green-line-badge)'

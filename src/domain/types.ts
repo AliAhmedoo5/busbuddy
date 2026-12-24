@@ -204,6 +204,8 @@ export interface BusLeg {
   rideMin: number;
   farePkr: number;
   crowdTier: CrowdTierInfo;
+  occupancy: number;
+  maxCapacity: number;
   freshness: FreshnessInfo;
   busId: string;
 }

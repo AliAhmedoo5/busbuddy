@@ -1,5 +1,6 @@
 import { CORRIDORS, FLEET_SPECS, STOPS } from './catalog';
 import { classifyCrowdTier } from './crowdTier';
+import { isKarachiPeakHour } from '../services/rickshaw';
 import {
   getCorridorPolyline,
   haversineMeters,
@@ -141,7 +142,7 @@ export function getArrivalsForStop(
   const directionFilter = options.directionFilter ?? 'all';
   const rainBufferMin = options.rainBufferMin ?? 0;
   const nowMs = options.nowMs ?? Date.now();
-  const isPeakHour = options.isPeakHour ?? true;
+  const isPeakHour = options.isPeakHour ?? isKarachiPeakHour(nowMs);
 
   const items: ArrivalItem[] = [];
   const activeCorridors = new Set<CorridorId>();
