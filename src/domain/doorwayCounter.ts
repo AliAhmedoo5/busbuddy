@@ -245,11 +245,7 @@ export function createDoorwayCounter(config: DoorwayCounterConfig): DoorwayCount
     },
 
     reset(): void {
-      occupancy = 0;
-      boardedCount = 0;
-      alightedCount = 0;
-      tracks = [];
-      recentCrossings = [];
+      this.resetForTerminalReversal();
     },
 
     getSnapshot(): DoorwayCounterSnapshot {

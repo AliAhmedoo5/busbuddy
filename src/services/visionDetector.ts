@@ -107,7 +107,13 @@ export function createLazyCocoSsdLoader(): PersonDetectorLoader {
             options?.maxNumBoxes ?? 20,
             options?.minScore ?? 0.45
           );
-          return normalizePersonPredictions(raw, INFERENCE_WIDTH, INFERENCE_HEIGHT);
+          const normW = offscreenCanvas
+            ? INFERENCE_WIDTH
+            : (input as HTMLVideoElement | HTMLCanvasElement).width || INFERENCE_WIDTH;
+          const normH = offscreenCanvas
+            ? INFERENCE_HEIGHT
+            : (input as HTMLVideoElement | HTMLCanvasElement).height || INFERENCE_HEIGHT;
+          return normalizePersonPredictions(raw, normW, normH);
         },
         dispose() {
           model.dispose();
@@ -124,11 +130,7 @@ export function createLazyCocoSsdLoader(): PersonDetectorLoader {
 
 export async function runSingleFrameInference(
   detector: PersonDetector,
-  source: VisionSourceElement,
-  offscreenCanvas?: HTMLCanvasElement | null
+  source: VisionSourceElement
 ): Promise<DetectedPersonBox[]> {
-  const target = offscreenCanvas
-    ? drawToOffscreenBuffer(source, offscreenCanvas)
-    : source;
-  return detector.detect(target, { maxNumBoxes: 20, minScore: 0.45 });
+  return detector.detect(source, { maxNumBoxes: 20, minScore: 0.45 });
 }

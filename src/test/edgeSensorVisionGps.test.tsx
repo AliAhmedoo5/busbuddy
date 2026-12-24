@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../App';
@@ -262,6 +262,164 @@ describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
     // Switching back to Route Replay clears geolocation watch
     await user.click(screen.getByRole('button', { name: 'Route Replay' }));
     expect(clearWatch).toHaveBeenCalledWith(42);
+    store.dispose();
+  });
+
+  it('feeds multi-frame webcam detections across the tripwire into DoorwayCounter and TelemetryStore', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    const sequence = [
+      [{ x: 0.5, y: 0.75, score: 0.92, bbox: [0.42, 0.58, 0.16, 0.34] as [number, number, number, number] }],
+      [{ x: 0.5, y: 0.5, score: 0.91, bbox: [0.42, 0.33, 0.16, 0.34] as [number, number, number, number] }],
+      [{ x: 0.5, y: 0.25, score: 0.93, bbox: [0.42, 0.08, 0.16, 0.34] as [number, number, number, number] }],
+    ];
+    let frameIdx = 0;
+    const detect = vi.fn().mockImplementation(async () => {
+      const idx = Math.min(frameIdx, sequence.length - 1);
+      frameIdx += 1;
+      return sequence[idx];
+    });
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({ detect });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const initialR2 = store.getBus('R2-04')!;
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(
+      () => {
+        expect(detect.mock.calls.length).toBeGreaterThanOrEqual(3);
+        expect(store.getBus('R2-04')!.boardedCount).toBe(initialR2.boardedCount + 1);
+        expect(store.getBus('R2-04')!.occupancy).toBe(initialR2.occupancy + 1);
+      },
+      { timeout: 2500 }
+    );
+
+    expect(screen.getByTestId('sensor-hud-top-left')).toHaveTextContent(
+      `IN: ${initialR2.boardedCount + 1}`
+    );
+    expect(screen.getByTestId('sensor-hud-top-left')).toHaveTextContent(
+      `ONBOARD: ${initialR2.occupancy + 1}/80`
+    );
+    store.dispose();
+  });
+
+  it('lazy-loads COCO-SSD for Upload Media photo and video flows with 0 B uploaded', async () => {
+    const user = userEvent.setup();
+    const detect = vi.fn().mockResolvedValue([
+      { x: 0.4, y: 0.6, score: 0.88, bbox: [0.3, 0.4, 0.2, 0.4] as [number, number, number, number] },
+    ]);
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({ detect });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /Upload Media/i }));
+    expect(loader).not.toHaveBeenCalled();
+
+    const fileInput = screen.getByLabelText(/Upload doorway photo or video/i);
+    const photo = new File(['fake-png'], 'doorway.png', { type: 'image/png' });
+    await user.upload(fileInput, photo);
+
+    const img = screen.getByTestId('sensor-uploaded-image');
+    expect(img).toBeInTheDocument();
+    fireEvent.load(img);
+
+    await waitFor(() => {
+      expect(loader).toHaveBeenCalledTimes(1);
+      expect(detect).toHaveBeenCalledTimes(1);
+    });
+    expect(screen.getByTestId('sensor-telemetry-footer')).toHaveTextContent(
+      /0 B video uploaded/i
+    );
+
+    const videoFile = new File(['fake-mp4'], 'doorway.mp4', { type: 'video/mp4' });
+    await user.upload(fileInput, videoFile);
+    expect(screen.getByTestId('sensor-uploaded-video')).toBeInTheDocument();
+
+    await waitFor(
+      () => {
+        expect(detect.mock.calls.length).toBeGreaterThanOrEqual(2);
+      },
+      { timeout: 1500 }
+    );
+    store.dispose();
+  });
+
+  it('falls back to Haversine/dt speed calculation when Real Device GPS speed is null', async () => {
+    const user = userEvent.setup();
+    let onSuccess: PositionCallback | null = null;
+    const geolocation: GeolocationLike = {
+      watchPosition: vi.fn((cb) => {
+        onSuccess = cb;
+        return 7;
+      }),
+      clearWatch: vi.fn(),
+    };
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const baloch = STOPS['baloch-colony'];
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        geolocationProvider={geolocation}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: /Real Device GPS/i }));
+
+    await act(async () => {
+      onSuccess?.({
+        coords: { latitude: baloch.lat, longitude: baloch.lng, speed: null } as GeolocationCoordinates,
+        timestamp: 0,
+      } as GeolocationPosition);
+    });
+    await act(async () => {
+      // ~0.009 deg latitude ~= 1.0 km over 120s (1/30 hr) ~= 30 km/h
+      onSuccess?.({
+        coords: {
+          latitude: baloch.lat + 0.009,
+          longitude: baloch.lng,
+          speed: null,
+        } as GeolocationCoordinates,
+        timestamp: 120_000,
+      } as GeolocationPosition);
+    });
+
+    const rightHud = screen.getByTestId('sensor-hud-top-right').textContent ?? '';
+    const match = rightHud.match(/(\d+)\s*km\/h/);
+    expect(match).not.toBeNull();
+    const speed = Number(match![1]);
+    expect(speed).toBeGreaterThanOrEqual(28);
+    expect(speed).toBeLessThanOrEqual(32);
     store.dispose();
   });
 });

@@ -50,6 +50,7 @@ import type {
   TelemetryPacket,
 } from '../domain/types';
 import {
+  HUD_RENDER_INTERVAL_MS,
   INFERENCE_INTERVAL_MS,
   runSingleFrameInference,
   type DetectedPersonBox,
@@ -156,9 +157,6 @@ export function EdgeSensorView({
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedVideoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedImageRef = useRef<HTMLImageElement | null>(null);
-  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(
-    typeof document !== 'undefined' ? document.createElement('canvas') : null
-  );
   const detectorRef = useRef<PersonDetector | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const prevGpsRef = useRef<GpsReading | null>(null);
@@ -272,6 +270,24 @@ export function EdgeSensorView({
     [busId, fps, gpsMode, gpsSource, liveGpsPos, liveGpsSpeedKmh, routeId]
   );
 
+  const buildPacketRef = useRef(buildPacket);
+  buildPacketRef.current = buildPacket;
+
+  const ingestDetections = useCallback(
+    (boxes: Array<{ x: number; y: number }>, nowMs: number) => {
+      const events = counterRef.current.processFrame(boxes, nowMs);
+      if (events.length > 0) {
+        setCounterSnap(counterRef.current.getSnapshot());
+        const sent = publisherRef.current.publishNow(
+          buildPacketRef.current(nowMs),
+          nowMs
+        );
+        if (sent) setLastPublishedAt(nowMs);
+      }
+    },
+    []
+  );
+
   const syncUiFromRefs = useCallback(() => {
     setCounterSnap(counterRef.current.getSnapshot());
     setReplayState(replayRef.current.getState());
@@ -284,17 +300,22 @@ export function EdgeSensorView({
   const packetJson = useMemo(() => serializeTelemetryPacket(currentPacket), [currentPacket]);
   const packetBytes = useMemo(() => getTelemetryPacketByteSize(currentPacket), [currentPacket]);
 
-  // Cleanup on unmount
+  // Unmount-only cleanup (publisher timers & webcam stream)
   useEffect(() => {
     const pub = publisherRef.current;
     return () => {
       pub.dispose();
       stopWebcamStream();
-      if (uploadedUrl) {
-        URL.revokeObjectURL(uploadedUrl);
-      }
     };
-  }, [stopWebcamStream, uploadedUrl]);
+  }, [stopWebcamStream]);
+
+  // Revoke previous object URL when replaced or on unmount
+  useEffect(() => {
+    if (!uploadedUrl) return;
+    return () => {
+      URL.revokeObjectURL(uploadedUrl);
+    };
+  }, [uploadedUrl]);
 
   // Honor global Reset Demo from TopNavBar
   useEffect(() => {
@@ -316,7 +337,7 @@ export function EdgeSensorView({
     syncUiFromRefs();
   }, [busId, control.resetEpoch, store, syncUiFromRefs]);
 
-  // Simulated doorway animation loop (fed through real DoorwayCounter)
+  // Simulated doorway animation loop at ~30fps (fed through real DoorwayCounter)
   useEffect(() => {
     if (cameraMode !== 'simulated') return;
 
@@ -324,15 +345,9 @@ export function EdgeSensorView({
     let lastFpsSample = Date.now();
     const interval = setInterval(() => {
       const now = Date.now();
-      const actors = simRef.current.step(100);
+      const actors = simRef.current.step(HUD_RENDER_INTERVAL_MS);
       setSimActors(actors);
-      const events = counterRef.current.processFrame(toCentroidDetections(actors), now);
-      if (events.length > 0) {
-        setCounterSnap(counterRef.current.getSnapshot());
-        const packet = buildPacket(now);
-        const sent = publisherRef.current.publishNow(packet, now);
-        if (sent) setLastPublishedAt(now);
-      }
+      ingestDetections(toCentroidDetections(actors), now);
       frameCount += 1;
       if (now - lastFpsSample >= 1000) {
         setFps(
@@ -341,10 +356,10 @@ export function EdgeSensorView({
         frameCount = 0;
         lastFpsSample = now;
       }
-    }, 100);
+    }, HUD_RENDER_INTERVAL_MS);
 
     return () => clearInterval(interval);
-  }, [buildPacket, cameraMode]);
+  }, [cameraMode, ingestDetections]);
 
   // My Webcam mode: lazy-load COCO-SSD, open getUserMedia, run ~8-10 Hz inference
   useEffect(() => {
@@ -396,19 +411,10 @@ export function EdgeSensorView({
           inFlight = true;
           const startedAt = Date.now();
           try {
-            const boxes = await runSingleFrameInference(
-              detector,
-              videoRef.current,
-              offscreenCanvasRef.current
-            );
+            const boxes = await runSingleFrameInference(detector, videoRef.current);
             if (cancelled) return;
             setDetections(boxes);
-            const events = counterRef.current.processFrame(boxes, startedAt);
-            if (events.length > 0) {
-              setCounterSnap(counterRef.current.getSnapshot());
-              const sent = publisherRef.current.publishNow(buildPacket(startedAt), startedAt);
-              if (sent) setLastPublishedAt(startedAt);
-            }
+            ingestDetections(boxes, startedAt);
             const elapsed = Math.max(1, Date.now() - startedAt);
             setFps(Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS)))));
           } catch {
@@ -437,7 +443,7 @@ export function EdgeSensorView({
       if (inferTimer) clearInterval(inferTimer);
       stopWebcamStream();
     };
-  }, [buildPacket, cameraMode, ensureDetectorLoaded, facingMode, mediaDevicesProvider, stopWebcamStream]);
+  }, [cameraMode, ensureDetectorLoaded, facingMode, ingestDetections, mediaDevicesProvider, stopWebcamStream]);
 
   // Uploaded Video mode: ~8-10 Hz inference loop
   useEffect(() => {
@@ -462,17 +468,13 @@ export function EdgeSensorView({
           try {
             const boxes = await runSingleFrameInference(
               detector,
-              uploadedVideoRef.current,
-              offscreenCanvasRef.current
+              uploadedVideoRef.current
             );
             if (cancelled) return;
             setDetections(boxes);
-            const events = counterRef.current.processFrame(boxes, now);
-            if (events.length > 0) {
-              setCounterSnap(counterRef.current.getSnapshot());
-              const sent = publisherRef.current.publishNow(buildPacket(now), now);
-              if (sent) setLastPublishedAt(now);
-            }
+            ingestDetections(boxes, now);
+            const elapsed = Math.max(1, Date.now() - now);
+            setFps(Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS)))));
           } catch {
             // Ignore transient decode error
           } finally {
@@ -495,7 +497,7 @@ export function EdgeSensorView({
       cancelled = true;
       if (inferTimer) clearInterval(inferTimer);
     };
-  }, [buildPacket, cameraMode, ensureDetectorLoaded, uploadedMediaType, uploadedUrl]);
+  }, [cameraMode, ensureDetectorLoaded, ingestDetections, uploadedMediaType, uploadedUrl]);
 
   // Real Device GPS mode
   useEffect(() => {
@@ -521,7 +523,7 @@ export function EdgeSensorView({
           lat: position.coords.latitude,
           lng: position.coords.longitude,
           speedMs: position.coords.speed,
-          timestampMs: position.timestamp || Date.now(),
+          timestampMs: position.timestamp ?? Date.now(),
         };
         const evaluated = evaluateGpsReading(
           reading,
@@ -543,7 +545,7 @@ export function EdgeSensorView({
 
         const now = Date.now();
         const sent = publisherRef.current.publishNow(
-          buildPacket(now, {
+          buildPacketRef.current(now, {
             lat: evaluated.lat,
             lng: evaluated.lng,
             speedKmh: evaluated.speedKmh,
@@ -562,7 +564,7 @@ export function EdgeSensorView({
     return () => {
       geolocationProvider.clearWatch(watchId);
     };
-  }, [buildPacket, direction, geolocationProvider, gpsMode, routeId]);
+  }, [direction, geolocationProvider, gpsMode, routeId]);
 
   // 3s telemetry heartbeat & route replay advancement
   useEffect(() => {
@@ -579,21 +581,17 @@ export function EdgeSensorView({
         setCounterSnap(counterRef.current.getSnapshot());
       }
 
-      const packet = buildPacket(now);
+      const packet = buildPacketRef.current(now);
       const sent = publisherRef.current.publishHeartbeat(packet, now);
       if (sent) setLastPublishedAt(now);
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [buildPacket, gpsMode]);
+  }, [gpsMode]);
 
-  const handleUploadFile = async (e: ChangeEvent<HTMLInputElement>) => {
+  const handleUploadFile = (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
-
-    if (uploadedUrl) {
-      URL.revokeObjectURL(uploadedUrl);
-    }
 
     const isVideo = file.type.startsWith('video/');
     const objectUrl = URL.createObjectURL(file);
@@ -601,53 +599,15 @@ export function EdgeSensorView({
     setUploadedMediaType(isVideo ? 'video' : 'image');
     setCameraError(null);
     setDetections([]);
-
-    if (!isVideo) {
-      try {
-        const detector = await ensureDetectorLoaded();
-        const img = uploadedImageRef.current;
-        if (img) {
-          const boxes = await runSingleFrameInference(
-            detector,
-            img,
-            offscreenCanvasRef.current
-          );
-          setDetections(boxes);
-          const now = Date.now();
-          const events = counterRef.current.processFrame(boxes, now);
-          if (events.length > 0) {
-            setCounterSnap(counterRef.current.getSnapshot());
-            const sent = publisherRef.current.publishNow(buildPacket(now), now);
-            if (sent) setLastPublishedAt(now);
-          }
-        }
-      } catch (err) {
-        const message =
-          err instanceof Error && err.message
-            ? err.message
-            : 'On-device COCO-SSD model failed to load.';
-        setCameraError(`${message} Switch back to Simulated Doorway or use Stage Overrides.`);
-      }
-    }
   };
 
   const handleUploadedImageLoad = async () => {
     if (!uploadedImageRef.current) return;
     try {
       const detector = await ensureDetectorLoaded();
-      const boxes = await runSingleFrameInference(
-        detector,
-        uploadedImageRef.current,
-        offscreenCanvasRef.current
-      );
+      const boxes = await runSingleFrameInference(detector, uploadedImageRef.current);
       setDetections(boxes);
-      const now = Date.now();
-      const events = counterRef.current.processFrame(boxes, now);
-      if (events.length > 0) {
-        setCounterSnap(counterRef.current.getSnapshot());
-        const sent = publisherRef.current.publishNow(buildPacket(now), now);
-        if (sent) setLastPublishedAt(now);
-      }
+      ingestDetections(boxes, Date.now());
     } catch (err) {
       const message =
         err instanceof Error && err.message
@@ -764,6 +724,10 @@ export function EdgeSensorView({
   return (
     <section
       className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-3 p-3 sm:p-4"
+      style={{
+        paddingBlockEnd: 'max(0.75rem, env(safe-area-inset-bottom))',
+        paddingInline: 'max(0.75rem, env(safe-area-inset-left))',
+      }}
       data-testid="sensor-view"
     >
       <div className="flex flex-wrap items-center justify-between gap-2">
@@ -890,6 +854,7 @@ export function EdgeSensorView({
         uploadedVideoRef={uploadedVideoRef}
         uploadedMediaType={uploadedMediaType}
         uploadedImageRef={uploadedImageRef}
+        onUploadedImageLoad={handleUploadedImageLoad}
         isIndoorSafeguardActive={isIndoorSafeguardActive}
       />
 
@@ -1076,14 +1041,6 @@ export function EdgeSensorView({
             <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
               Processed 100% locally via COCO-SSD • 0 B uploaded
             </span>
-            {uploadedMediaType === 'image' && uploadedUrl && (
-              <img
-                src={uploadedUrl}
-                alt=""
-                onLoad={handleUploadedImageLoad}
-                className="hidden"
-              />
-            )}
           </div>
         )}
 
@@ -1174,7 +1131,15 @@ export function EdgeSensorView({
         </div>
 
         {gpsError && (
-          <p role="alert" className="text-xs font-medium text-red-400">
+          <p
+            role="alert"
+            className="rounded-md border px-2.5 py-1.5 text-xs font-medium"
+            style={{
+              backgroundColor: 'rgba(220, 38, 38, 0.12)',
+              borderColor: '#DC2626',
+              color: 'var(--text-primary)',
+            }}
+          >
             {gpsError}
           </p>
         )}
@@ -1263,9 +1228,9 @@ export function EdgeSensorView({
             onClick={() => handleStageOverride('reset')}
             className="stage-override-btn rounded-lg border text-sm font-bold"
             style={{
-              backgroundColor: 'rgba(239, 68, 68, 0.14)',
-              borderColor: '#EF4444',
-              color: '#EF4444',
+              backgroundColor: '#DC2626',
+              borderColor: '#DC2626',
+              color: '#FFFFFF',
             }}
           >
             Reset

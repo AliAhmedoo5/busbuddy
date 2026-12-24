@@ -31,6 +31,7 @@ export interface SensorCctvHudProps {
   uploadedVideoRef?: RefObject<HTMLVideoElement | null>;
   uploadedMediaType?: 'image' | 'video' | null;
   uploadedImageRef?: RefObject<HTMLImageElement | null>;
+  onUploadedImageLoad?: () => void;
   isIndoorSafeguardActive?: boolean;
 }
 
@@ -54,6 +55,7 @@ export function SensorCctvHud({
   uploadedVideoRef,
   uploadedMediaType,
   uploadedImageRef,
+  onUploadedImageLoad,
   isIndoorSafeguardActive = false,
 }: SensorCctvHudProps) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
@@ -215,6 +217,7 @@ export function SensorCctvHud({
           <img
             ref={uploadedImageRef}
             src={uploadedImageUrl}
+            onLoad={onUploadedImageLoad}
             alt="Uploaded doorway frame for local counting"
             className="absolute inset-0 h-full w-full object-cover"
             data-testid="sensor-uploaded-image"
