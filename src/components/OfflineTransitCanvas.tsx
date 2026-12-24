@@ -1,7 +1,8 @@
 import { CORRIDOR_LIST, STOPS } from '../domain/catalog';
 import { isBusStale } from '../domain/fleetAlerts';
-import { getBusBearingDegrees } from '../domain/geo';
+import { getBusBearingDegrees, getCorridorPolyline } from '../domain/geo';
 import type { CorridorId, LanguageMode, TelemetryPacket, ThemeMode } from '../domain/types';
+import type { FeederMapPin } from './KarachiMap';
 
 export interface OfflineTransitCanvasProps {
   buses: TelemetryPacket[];
@@ -11,6 +12,7 @@ export interface OfflineTransitCanvasProps {
   selectedStopId?: string;
   highlightedCorridors?: CorridorId[];
   highlightedStops?: string[];
+  feederPins?: FeederMapPin[];
   onSelectStop?: (stopId: string) => void;
   onSelectBus?: (busId: string) => void;
   reason?: string;
@@ -44,6 +46,7 @@ export function OfflineTransitCanvas({
   selectedStopId,
   highlightedCorridors = [],
   highlightedStops = [],
+  feederPins = [],
   onSelectStop,
   onSelectBus,
   reason,
@@ -116,9 +119,9 @@ export function OfflineTransitCanvas({
 
         {/* Corridors */}
         {CORRIDOR_LIST.map((corridor) => {
-          const pts = corridor.stops
-            .map((id) => {
-              const p = project(STOPS[id].lat, STOPS[id].lng);
+          const pts = getCorridorPolyline(corridor.id, 'outbound')
+            .map((pt) => {
+              const p = project(pt.lat, pt.lng);
               return `${p.x.toFixed(1)},${p.y.toFixed(1)}`;
             })
             .join(' ');
@@ -134,6 +137,35 @@ export function OfflineTransitCanvas({
               strokeLinecap="round"
               strokeLinejoin="round"
             />
+          );
+        })}
+
+        {/* Feeder connectors for off-corridor origin/destination */}
+        {feederPins.map((pin) => {
+          const stop = STOPS[pin.stopId];
+          if (!stop) return null;
+          const p1 = project(pin.lat, pin.lng);
+          const p2 = project(stop.lat, stop.lng);
+          return (
+            <g key={`feeder-${pin.kind}-${pin.name}`}>
+              <line
+                x1={p1.x.toFixed(1)}
+                y1={p1.y.toFixed(1)}
+                x2={p2.x.toFixed(1)}
+                y2={p2.y.toFixed(1)}
+                stroke="#FBBF24"
+                strokeWidth={2}
+                strokeDasharray="4 4"
+              />
+              <circle
+                cx={p1.x.toFixed(1)}
+                cy={p1.y.toFixed(1)}
+                r={5.5}
+                fill={pin.kind === 'origin' ? '#38BDF8' : '#F59E0B'}
+                stroke={isDark ? '#0B0E11' : '#FFFFFF'}
+                strokeWidth={1.5}
+              />
+            </g>
           );
         })}
 

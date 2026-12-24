@@ -1,4 +1,5 @@
 import { CORRIDORS, STOPS } from './catalog';
+import { CORRIDOR_LEG_POLYLINES } from './corridorGeometry';
 import type { CorridorId, Direction, LatLng } from './types';
 
 const EARTH_RADIUS_KM = 6371;
@@ -30,14 +31,55 @@ export function getCorridorStopIds(
   return direction === 'outbound' ? [...stops] : [...stops].reverse();
 }
 
+export function getCorridorLegPolylines(
+  corridorId: CorridorId,
+  direction: Direction = 'outbound'
+): LatLng[][] {
+  const stops = CORRIDORS[corridorId].stops;
+  const expectedLegs = Math.max(0, stops.length - 1);
+  const rawLegs = CORRIDOR_LEG_POLYLINES[corridorId];
+
+  const outboundLegs: LatLng[][] =
+    Array.isArray(rawLegs) && rawLegs.length === expectedLegs
+      ? rawLegs.map((leg: readonly (readonly [number, number])[]) =>
+          leg.map(([lat, lng]: readonly [number, number]) => ({ lat, lng }))
+        )
+      : Array.from({ length: expectedLegs }, (_, idx) => [
+          { lat: STOPS[stops[idx]].lat, lng: STOPS[stops[idx]].lng },
+          { lat: STOPS[stops[idx + 1]].lat, lng: STOPS[stops[idx + 1]].lng },
+        ]);
+
+  if (direction === 'outbound') {
+    return outboundLegs;
+  }
+
+  return outboundLegs
+    .slice()
+    .reverse()
+    .map((leg) => leg.slice().reverse());
+}
+
 export function getCorridorPolyline(
   corridorId: CorridorId,
   direction: Direction = 'outbound'
 ): LatLng[] {
-  return getCorridorStopIds(corridorId, direction).map((stopId) => ({
-    lat: STOPS[stopId].lat,
-    lng: STOPS[stopId].lng,
-  }));
+  const legs = getCorridorLegPolylines(corridorId, direction);
+  const stitched: LatLng[] = [];
+
+  for (const leg of legs) {
+    for (let i = 0; i < leg.length; i++) {
+      const pt = leg[i];
+      if (i === 0 && stitched.length > 0) {
+        const prev = stitched[stitched.length - 1];
+        if (Math.abs(prev.lat - pt.lat) < 1e-6 && Math.abs(prev.lng - pt.lng) < 1e-6) {
+          continue;
+        }
+      }
+      stitched.push(pt);
+    }
+  }
+
+  return stitched;
 }
 
 export function polylineLengthKm(points: LatLng[]): number {
@@ -155,9 +197,10 @@ export function stopDistanceFromStartKm(
   const stopIds = getCorridorStopIds(corridorId, direction);
   const idx = stopIds.indexOf(stopId);
   if (idx === -1) return null;
+  const legs = getCorridorLegPolylines(corridorId, direction);
   let dist = 0;
-  for (let i = 1; i <= idx; i++) {
-    dist += haversineKm(STOPS[stopIds[i - 1]], STOPS[stopIds[i]]);
+  for (let i = 0; i < idx; i++) {
+    dist += polylineLengthKm(legs[i] ?? []);
   }
   return dist;
 }
@@ -189,9 +232,10 @@ export function distanceBetweenStopsOnCorridorKm(
   if (fromIdx === -1 || toIdx === -1 || fromIdx === toIdx) return null;
   const start = Math.min(fromIdx, toIdx);
   const end = Math.max(fromIdx, toIdx);
+  const outboundLegs = getCorridorLegPolylines(corridorId, 'outbound');
   let dist = 0;
-  for (let i = start + 1; i <= end; i++) {
-    dist += haversineKm(STOPS[stops[i - 1]], STOPS[stops[i]]);
+  for (let i = start; i < end; i++) {
+    dist += polylineLengthKm(outboundLegs[i] ?? []);
   }
   return dist;
 }

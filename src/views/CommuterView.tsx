@@ -1,8 +1,10 @@
+import { useMemo } from 'react';
 import { AtThisStopPanel } from '../components/AtThisStopPanel';
 import { CommuterSheet } from '../components/CommuterSheet';
 import { GeminiVoiceDock } from '../components/GeminiVoiceDock';
-import { KarachiMap } from '../components/KarachiMap';
+import { KarachiMap, type FeederMapPin } from '../components/KarachiMap';
 import { PlanTripPanel } from '../components/PlanTripPanel';
+import { resolvePlace } from '../domain/placeResolver';
 import { useApp } from '../state/AppProvider';
 
 export interface CommuterViewProps {
@@ -21,6 +23,10 @@ export function CommuterView({ embedded = false }: CommuterViewProps) {
     setSelectedBusId,
     setOriginId,
     setDestinationId,
+    originId,
+    destinationId,
+    originPlaceOverride,
+    destinationPlaceOverride,
     highlightedCorridors,
     highlightedStops,
     setHighlightedCorridors,
@@ -45,6 +51,32 @@ export function CommuterView({ embedded = false }: CommuterViewProps) {
     setHighlightedCorridors([]);
     setHighlightedStops(['baloch-colony']);
   };
+
+  const feederPins = useMemo<FeederMapPin[]>(() => {
+    if (commuterTab !== 'plan') return [];
+    const pins: FeederMapPin[] = [];
+    const origin = originPlaceOverride ?? resolvePlace(originId);
+    const dest = destinationPlaceOverride ?? resolvePlace(destinationId);
+    if (origin && origin.kind === 'landmark') {
+      pins.push({
+        kind: 'origin',
+        name: origin.name,
+        lat: origin.lat,
+        lng: origin.lng,
+        stopId: origin.nearestStopId,
+      });
+    }
+    if (dest && dest.kind === 'landmark') {
+      pins.push({
+        kind: 'destination',
+        name: dest.name,
+        lat: dest.lat,
+        lng: dest.lng,
+        stopId: dest.nearestStopId,
+      });
+    }
+    return pins;
+  }, [commuterTab, originId, destinationId, originPlaceOverride, destinationPlaceOverride]);
 
   const HeadingTag = embedded ? 'h2' : 'h1';
 
@@ -73,6 +105,7 @@ export function CommuterView({ embedded = false }: CommuterViewProps) {
           selectedStopId={selectedStopId}
           highlightedCorridors={highlightedCorridors}
           highlightedStops={highlightedStops}
+          feederPins={feederPins}
           onSelectStop={(id) => {
             setSelectedStopId(id);
             setCommuterTab('stop');

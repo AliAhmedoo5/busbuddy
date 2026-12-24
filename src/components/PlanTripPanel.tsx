@@ -1,11 +1,12 @@
 import { ArrowLeftRight, ArrowRight, Footprints, Navigation } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { STOPS } from '../domain/catalog';
+import { CORRIDORS, STOPS } from '../domain/catalog';
 import { haversineKm } from '../domain/geo';
 import { getAllPlaces, placeCoords, resolvePlace } from '../domain/placeResolver';
 import { planTrip } from '../domain/routing';
 import type { FeederLeg, ThemeMode } from '../domain/types';
 import { computeVerdict } from '../domain/verdict';
+import { geocodeKarachiPlace } from '../services/geocoder';
 import { calculateFairRickshaw, fetchRoadDistanceKm } from '../services/rickshaw';
 import { useApp } from '../state/AppProvider';
 import { CrowdTierBadge } from './CrowdTierBadge';
@@ -66,6 +67,10 @@ export function PlanTripPanel() {
     setOriginId,
     destinationId,
     setDestinationId,
+    originPlaceOverride,
+    destinationPlaceOverride,
+    setDynamicOrigin,
+    setDynamicDestination,
     languageMode,
     weather,
     nowMs,
@@ -76,31 +81,66 @@ export function PlanTripPanel() {
 
   const places = useMemo(() => getAllPlaces(), []);
   const [originQuery, setOriginQuery] = useState<string>(
-    () => resolvePlace(originId)?.name ?? ''
+    () => originPlaceOverride?.name ?? resolvePlace(originId)?.name ?? ''
   );
   const [destQuery, setDestQuery] = useState<string>(
-    () => resolvePlace(destinationId)?.name ?? ''
+    () => destinationPlaceOverride?.name ?? resolvePlace(destinationId)?.name ?? ''
   );
 
-  // Sync text inputs when scenario chips change originId/destinationId externally
+  // Sync text inputs when scenario chips or voice chat change endpoints externally
   useEffect(() => {
-    const resolved = resolvePlace(originId);
+    const resolved = originPlaceOverride ?? resolvePlace(originId);
     if (resolved) setOriginQuery(resolved.name);
-  }, [originId]);
+  }, [originId, originPlaceOverride]);
 
   useEffect(() => {
-    const resolved = resolvePlace(destinationId);
+    const resolved = destinationPlaceOverride ?? resolvePlace(destinationId);
     if (resolved) setDestQuery(resolved.name);
-  }, [destinationId]);
+  }, [destinationId, destinationPlaceOverride]);
 
   const originPlace = useMemo(
-    () => resolvePlace(originQuery) ?? resolvePlace(originId),
-    [originQuery, originId]
+    () => originPlaceOverride ?? resolvePlace(originQuery) ?? resolvePlace(originId),
+    [originPlaceOverride, originQuery, originId]
   );
   const destPlace = useMemo(
-    () => resolvePlace(destQuery) ?? resolvePlace(destinationId),
-    [destQuery, destinationId]
+    () => destinationPlaceOverride ?? resolvePlace(destQuery) ?? resolvePlace(destinationId),
+    [destinationPlaceOverride, destQuery, destinationId]
   );
+
+  // Debounced Nominatim geocoding for arbitrary Karachi addresses typed by the user
+  useEffect(() => {
+    const trimmed = originQuery.trim();
+    if (trimmed.length < 3 || originPlaceOverride || resolvePlace(trimmed)) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      geocodeKarachiPlace(trimmed)
+        .then((hit) => {
+          if (!cancelled && hit) setDynamicOrigin(hit);
+        })
+        .catch(() => {});
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [originQuery, originPlaceOverride, setDynamicOrigin]);
+
+  useEffect(() => {
+    const trimmed = destQuery.trim();
+    if (trimmed.length < 3 || destinationPlaceOverride || resolvePlace(trimmed)) return;
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      geocodeKarachiPlace(trimmed)
+        .then((hit) => {
+          if (!cancelled && hit) setDynamicDestination(hit);
+        })
+        .catch(() => {});
+    }, 450);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [destQuery, destinationPlaceOverride, setDynamicDestination]);
 
   const [roadDist, setRoadDist] = useState<{
     distanceKm: number;
@@ -133,7 +173,7 @@ export function PlanTripPanel() {
 
   const tripOptions = useMemo(() => {
     if (!originPlace || !destPlace) return [];
-    return planTrip(originPlace.id, destPlace.id, buses, {
+    return planTrip(originPlace, destPlace, buses, {
       rainBufferMin: weather.rainBufferMin,
       nowMs,
     });
@@ -147,9 +187,24 @@ export function PlanTripPanel() {
       return;
     }
     setHighlightedCorridors(bestTrip.legs.map((leg) => leg.routeId));
-    const stops = [bestTrip.originStopId, bestTrip.destinationStopId];
-    if (bestTrip.transferStopId) stops.push(bestTrip.transferStopId);
-    setHighlightedStops(stops);
+    const stopSet = new Set<string>();
+    for (const leg of bestTrip.legs) {
+      const corridorStops = CORRIDORS[leg.routeId]?.stops ?? [];
+      const fromIdx = corridorStops.indexOf(leg.fromStopId);
+      const toIdx = corridorStops.indexOf(leg.toStopId);
+      if (fromIdx !== -1 && toIdx !== -1) {
+        const start = Math.min(fromIdx, toIdx);
+        const end = Math.max(fromIdx, toIdx);
+        for (let i = start; i <= end; i++) {
+          stopSet.add(corridorStops[i]);
+        }
+      } else {
+        stopSet.add(leg.fromStopId);
+        stopSet.add(leg.toStopId);
+      }
+    }
+    if (bestTrip.transferStopId) stopSet.add(bestTrip.transferStopId);
+    setHighlightedStops([...stopSet]);
   }, [bestTrip, setHighlightedCorridors, setHighlightedStops]);
 
   const rickshaw = useMemo(() => {
@@ -164,10 +219,20 @@ export function PlanTripPanel() {
   const verdict = bestTrip ? computeVerdict(bestTrip, rickshaw) : null;
 
   const swapEndpoints = () => {
-    const nextOrigin = destinationId;
-    const nextDest = originId;
-    setOriginId(nextOrigin);
-    setDestinationId(nextDest);
+    const prevOriginOverride = originPlaceOverride;
+    const prevDestOverride = destinationPlaceOverride;
+    const nextOriginId = destinationId;
+    const nextDestId = originId;
+    if (prevDestOverride) {
+      setDynamicOrigin(prevDestOverride);
+    } else {
+      setOriginId(nextOriginId);
+    }
+    if (prevOriginOverride) {
+      setDynamicDestination(prevOriginOverride);
+    } else {
+      setDestinationId(nextDestId);
+    }
   };
 
   return (
@@ -192,10 +257,19 @@ export function PlanTripPanel() {
                 const match = resolvePlace(val);
                 if (match) setOriginId(match.id);
               }}
-              placeholder="Stop or landmark (EN / Urdu)"
+              placeholder="Stop or any Karachi area (EN / Urdu)"
               className="surface-interactive touch-target w-full rounded-lg px-3 py-2 text-sm"
               style={{ color: 'var(--text-primary)' }}
             />
+            {originPlace && originPlace.kind === 'landmark' ? (
+              <span
+                className="font-mono-tabular text-[0.6875rem]"
+                style={{ color: 'var(--text-secondary)' }}
+              >
+                Nearest stop: {STOPS[originPlace.nearestStopId]?.name} (
+                {originPlace.feederDistanceKm.toFixed(1)} km)
+              </span>
+            ) : null}
           </div>
 
           <button
@@ -226,10 +300,19 @@ export function PlanTripPanel() {
               const match = resolvePlace(val);
               if (match) setDestinationId(match.id);
             }}
-            placeholder="Stop or landmark (EN / Urdu)"
+            placeholder="Stop or any Karachi area (EN / Urdu)"
             className="surface-interactive touch-target w-full rounded-lg px-3 py-2 text-sm"
             style={{ color: 'var(--text-primary)' }}
           />
+          {destPlace && destPlace.kind === 'landmark' ? (
+            <span
+              className="font-mono-tabular text-[0.6875rem]"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              Nearest stop: {STOPS[destPlace.nearestStopId]?.name} (
+              {destPlace.feederDistanceKm.toFixed(1)} km)
+            </span>
+          ) : null}
         </div>
 
         <datalist id="busbuddy-places-list">

@@ -3,7 +3,7 @@ import { getArrivalsForStop } from './arrivals';
 import { classifyCrowdTier, worstCrowdTier } from './crowdTier';
 import { calculateBusLegFarePkr, calculateFeederLeg } from './fares';
 import { distanceBetweenStopsOnCorridorKm } from './geo';
-import { resolvePlace } from './placeResolver';
+import { resolvePlace, type ResolvedPlace } from './placeResolver';
 import { isKarachiPeakHour } from '../services/rickshaw';
 import type {
   BusLeg,
@@ -116,13 +116,17 @@ export interface PlanTripOptions {
 }
 
 export function planTrip(
-  originQueryOrId: string,
-  destinationQueryOrId: string,
+  originInput: string | ResolvedPlace,
+  destinationInput: string | ResolvedPlace,
   buses: TelemetryPacket[],
   options: PlanTripOptions = {}
 ): TripOption[] {
-  const origin = resolvePlace(originQueryOrId);
-  const destination = resolvePlace(destinationQueryOrId);
+  const origin =
+    typeof originInput === 'string' ? resolvePlace(originInput) : originInput;
+  const destination =
+    typeof destinationInput === 'string'
+      ? resolvePlace(destinationInput)
+      : destinationInput;
   if (!origin || !destination || origin.id === destination.id) {
     return [];
   }
