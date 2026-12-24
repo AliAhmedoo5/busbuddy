@@ -136,6 +136,39 @@ h3,
   container-name: split-pane;
 }
 
+@container route-card (max-width: 340px) {
+  .route-card-container .font-mono-tabular {
+    font-size: 0.75rem;
+  }
+}
+
+@container split-pane (max-width: 520px) {
+  .split-pane-container h2 {
+    font-size: 1.0625rem;
+  }
+}
+
+@supports (color: contrast-color(red)) {
+  .badge-contrast {
+    color: contrast-color(var(--fleet-green-line-badge));
+  }
+}
+
+@media (forced-colors: active) {
+  .surface-card,
+  .surface-interactive,
+  .hardware-led,
+  .sensor-hud {
+    border: 1px solid CanvasText;
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
 .touch-target {
   min-inline-size: 24px;
   min-block-size: 24px;

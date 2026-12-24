@@ -746,7 +746,8 @@ export function EdgeSensorView({
       className="mx-auto flex w-full max-w-5xl flex-1 flex-col gap-3 p-3 sm:p-4"
       style={{
         paddingBlockEnd: 'max(0.75rem, env(safe-area-inset-bottom))',
-        paddingInline: 'max(0.75rem, env(safe-area-inset-left))',
+        paddingInlineStart: 'max(0.75rem, env(safe-area-inset-left))',
+        paddingInlineEnd: 'max(0.75rem, env(safe-area-inset-right))',
       }}
       data-testid="sensor-view"
     >

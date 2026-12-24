@@ -9,6 +9,7 @@ export function LedEtaBadge({ text, isUrgent = false, label }: LedEtaBadgeProps)
     <div
       className="hardware-led font-mono-tabular inline-flex shrink-0 flex-col items-center justify-center rounded-md px-2.5 py-1 text-center"
       style={{
+        colorScheme: 'only dark',
         minInlineSize: '4.75rem',
         borderColor: isUrgent ? '#F59E0B' : '#272214',
       }}
