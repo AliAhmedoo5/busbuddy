@@ -141,6 +141,11 @@ h3,
   min-block-size: 24px;
 }
 
+.stage-override-btn {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+}
+
 @media (pointer: coarse) {
   .touch-target {
     min-inline-size: 44px;

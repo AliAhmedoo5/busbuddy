@@ -1,6 +1,7 @@
 import { useApp } from './state/AppProvider';
 import { TopNavBar } from './components/TopNavBar';
 import { CommuterView } from './views/CommuterView';
+import { EdgeSensorView } from './views/EdgeSensorView';
 
 function ViewPlaceholder({
   title,
@@ -38,13 +39,7 @@ export function AppShell() {
       <TopNavBar />
       <main className="flex flex-1 flex-col">
         {currentPath === '/' && <CommuterView />}
-        {currentPath === '/sensor' && (
-          <ViewPlaceholder
-            title="Edge Sensor Studio"
-            description="Privacy-first on-device doorway counting studio. Arrives in Batch 2."
-            testId="sensor-view-placeholder"
-          />
-        )}
+        {currentPath === '/sensor' && <EdgeSensorView />}
         {currentPath === '/control' && (
           <ViewPlaceholder
             title="Transit Control Room"

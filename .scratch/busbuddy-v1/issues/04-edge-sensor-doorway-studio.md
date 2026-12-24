@@ -10,12 +10,12 @@
 
 **Context7 APIs:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Pure headless **Doorway Crossing** counter handles normalized centroid sequences with nearest-centroid matching, a `12%` dead-zone band, `1.2s` per-track cooldown, `Horizontal ↔ Vertical` orientation toggle, `Swap IN/OUT` toggle, overload clamping (`0..overloadClamp`), automatic terminal reversal reset, and manual Reset clearing `IN`/`OUT` counters
-- [ ] `/sensor` renders an always-dark (`color-scheme: only dark`) `16:9` CCTV HUD framed by a `#FACC15` grab-bar accent, recessed Amber LED destination strip, electric-blue tripwire line with green `↑ IN` / red `↓ OUT` badges, live `IN`/`OUT`/`ONBOARD`/`FPS`/`km/h`, and exact `~240 B • 0 B video uploaded` meter
-- [ ] Simulated Doorway is the default instant zero-permission input (`Normal | Rush Hour | Alighting` presets with pause and reset controls) fed through the real **Doorway Crossing** counter
-- [ ] Dynamic **Corridor**, Bus ID, and direction selectors work alongside Live Route Replay speed presets (`Cruising | Traffic Jam | Stopped`)
-- [ ] `44×44px` Stage Override pad (`+1`, `-1`, `+5`, `-5`, `Rush Hour +15`, `Reset`) updates live **Occupancy** immediately
-- [ ] Compact `~240`-byte **Telemetry Packets** (`source: "live-sensor"`) publish every `3s` with immediate override/burst updates throttled to `≤ 1 packet/s` and `0` bytes of video uploaded
-- [ ] Headless **Doorway Crossing** counter seam tests and rendered `/sensor` UI tests pass
+- [x] Pure headless **Doorway Crossing** counter handles normalized centroid sequences with nearest-centroid matching, a `12%` dead-zone band, `1.2s` per-track cooldown, `Horizontal ↔ Vertical` orientation toggle, `Swap IN/OUT` toggle, overload clamping (`0..overloadClamp`), automatic terminal reversal reset, and manual Reset clearing `IN`/`OUT` counters
+- [x] `/sensor` renders an always-dark (`color-scheme: only dark`) `16:9` CCTV HUD framed by a `#FACC15` grab-bar accent, recessed Amber LED destination strip, electric-blue tripwire line with green `↑ IN` / red `↓ OUT` badges, live `IN`/`OUT`/`ONBOARD`/`FPS`/`km/h`, and exact `~240 B • 0 B video uploaded` meter
+- [x] Simulated Doorway is the default instant zero-permission input (`Normal | Rush Hour | Alighting` presets with pause and reset controls) fed through the real **Doorway Crossing** counter
+- [x] Dynamic **Corridor**, Bus ID, and direction selectors work alongside Live Route Replay speed presets (`Cruising | Traffic Jam | Stopped`)
+- [x] `44×44px` Stage Override pad (`+1`, `-1`, `+5`, `-5`, `Rush Hour +15`, `Reset`) updates live **Occupancy** immediately
+- [x] Compact `~240`-byte **Telemetry Packets** (`source: "live-sensor"`) publish every `3s` with immediate override/burst updates throttled to `≤ 1 packet/s` and `0` bytes of video uploaded
+- [x] Headless **Doorway Crossing** counter seam tests and rendered `/sensor` UI tests pass

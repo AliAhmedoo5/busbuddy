@@ -69,8 +69,8 @@ describe('BusBuddy App Shell & Live 4-Bus Corridor Map', () => {
     );
 
     await user.click(screen.getByRole('button', { name: 'Edge Sensor' }));
-    expect(screen.getByTestId('sensor-view-placeholder')).toHaveTextContent(
-      '4 active buses'
+    expect(screen.getByTestId('sensor-view')).toHaveTextContent(
+      'Edge Sensor Studio'
     );
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 

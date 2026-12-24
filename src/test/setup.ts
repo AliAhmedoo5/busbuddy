@@ -22,3 +22,7 @@ if (typeof window !== 'undefined' && window.URL) {
     window.URL.revokeObjectURL = () => {};
   }
 }
+
+if (typeof HTMLCanvasElement !== 'undefined') {
+  HTMLCanvasElement.prototype.getContext = () => null;
+}
