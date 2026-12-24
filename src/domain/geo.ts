@@ -206,3 +206,16 @@ export function bearingDegrees(a: LatLng, b: LatLng): number {
     Math.sin(lat1) * Math.cos(lat2) * Math.cos(dLng);
   return ((Math.atan2(y, x) * 180) / Math.PI + 360) % 360;
 }
+
+export function getBusBearingDegrees(bus: {
+  routeId: CorridorId;
+  direction: Direction;
+  lat: number;
+  lng: number;
+}): number {
+  const points = getCorridorPolyline(bus.routeId, bus.direction);
+  if (points.length < 2) return 0;
+  const projection = projectOntoPolyline(bus, points);
+  const idx = Math.min(projection.segmentIndex, points.length - 2);
+  return bearingDegrees(points[idx], points[idx + 1]);
+}

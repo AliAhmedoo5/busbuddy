@@ -1,10 +1,13 @@
 import { CORRIDOR_LIST, STOPS } from '../domain/catalog';
+import { isBusStale } from '../domain/fleetAlerts';
+import { getBusBearingDegrees } from '../domain/geo';
 import type { CorridorId, LanguageMode, TelemetryPacket, ThemeMode } from '../domain/types';
 
 export interface OfflineTransitCanvasProps {
   buses: TelemetryPacket[];
   theme: ThemeMode;
   languageMode: LanguageMode;
+  nowMs?: number;
   selectedStopId?: string;
   highlightedCorridors?: CorridorId[];
   highlightedStops?: string[];
@@ -37,6 +40,7 @@ export function OfflineTransitCanvas({
   buses,
   theme,
   languageMode,
+  nowMs,
   selectedStopId,
   highlightedCorridors = [],
   highlightedStops = [],
@@ -173,22 +177,30 @@ export function OfflineTransitCanvas({
           const p = project(bus.lat, bus.lng);
           const isGreen = bus.fleetType === 'green-line';
           const fill = isGreen ? '#007A43' : '#D92332';
+          const stale = isBusStale(bus, nowMs ?? Date.now());
+          const bearing = Math.round(getBusBearingDegrees(bus));
           return (
             <g
               key={bus.busId}
               className="bus-marker cursor-pointer"
               style={{ transform: `translate(${p.x.toFixed(1)}px, ${p.y.toFixed(1)}px)` }}
+              opacity={stale ? 0.5 : 1}
+              data-stale={stale ? 'true' : 'false'}
               data-testid={`bus-marker-${bus.busId}`}
+              aria-label={`${bus.busId} ${bus.routeName} towards ${bus.destinationLabel}${stale ? ' (Stale sensor)' : ''}`}
               onClick={() => onSelectBus?.(bus.busId)}
             >
+              <g transform={`rotate(${bearing}) translate(0, -18)`} aria-hidden="true">
+                <polygon points="0,-5 4,3 -4,3" fill={stale ? '#9AA6B8' : '#FBBF24'} />
+              </g>
               <rect
-                x={-26}
+                x={-30}
                 y={-12}
-                width={52}
+                width={60}
                 height={24}
                 rx={6}
                 fill={fill}
-                stroke="#F3F6FA"
+                stroke={stale ? '#9AA6B8' : '#F3F6FA'}
                 strokeWidth={1.5}
               />
               <text

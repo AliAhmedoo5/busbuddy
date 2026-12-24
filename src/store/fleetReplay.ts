@@ -3,6 +3,7 @@ import {
   getCorridorPolyline,
   interpolateAlongPolyline,
   polylineLengthKm,
+  projectOntoPolyline,
   stopDistanceFromStartKm,
 } from '../domain/geo';
 import type { CorridorId, Direction, TelemetryPacket, TelemetryStore } from '../domain/types';
@@ -209,6 +210,36 @@ export function createFleetReplayEngine(
         countingMode: 'doorway',
         fps: 15,
         source: 'demo-replay',
+        timestamp: nowMs,
+      });
+    }
+
+    // Advance dispatched *-RELIEF buses gently so they stay fresh and glide along their corridor
+    for (const bus of store.getBuses()) {
+      if (!bus.busId.endsWith('-RELIEF') || bus.source !== 'demo-replay') continue;
+      const corridor = CORRIDORS[bus.routeId];
+      let direction: Direction = bus.direction;
+      let polyline = getCorridorPolyline(bus.routeId, direction);
+      const totalLen = polylineLengthKm(polyline);
+      const proj = projectOntoPolyline(bus, polyline);
+      const speedKmh = Math.max(20, bus.speedKmh || 30);
+      let nextDist = proj.distanceFromStartKm + speedKmh * deltaHours;
+      if (nextDist >= totalLen) {
+        direction = direction === 'outbound' ? 'inbound' : 'outbound';
+        polyline = getCorridorPolyline(bus.routeId, direction);
+        nextDist = 0;
+      }
+      const nextPos = interpolateAlongPolyline(polyline, nextDist);
+      store.publishBus({
+        ...bus,
+        direction,
+        destinationLabel:
+          direction === 'outbound'
+            ? corridor.outboundTerminal
+            : corridor.inboundTerminal,
+        lat: Number(nextPos.lat.toFixed(6)),
+        lng: Number(nextPos.lng.toFixed(6)),
+        speedKmh,
         timestamp: nowMs,
       });
     }

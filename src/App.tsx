@@ -1,6 +1,7 @@
 import { useApp } from './state/AppProvider';
 import { TopNavBar } from './components/TopNavBar';
 import { CommuterView } from './views/CommuterView';
+import { ControlRoomView } from './views/ControlRoomView';
 import { EdgeSensorView } from './views/EdgeSensorView';
 
 function ViewPlaceholder({
@@ -40,13 +41,7 @@ export function AppShell() {
       <main className="flex flex-1 flex-col">
         {currentPath === '/' && <CommuterView />}
         {currentPath === '/sensor' && <EdgeSensorView />}
-        {currentPath === '/control' && (
-          <ViewPlaceholder
-            title="Transit Control Room"
-            description="Fleet alerts, live telemetry stream, and relief dispatch console. Arrives in Batch 3."
-            testId="control-view-placeholder"
-          />
-        )}
+        {currentPath === '/control' && <ControlRoomView />}
         {currentPath === '/demo' && (
           <ViewPlaceholder
             title="Judge Split-Screen Demo"

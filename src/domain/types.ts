@@ -249,3 +249,35 @@ export interface VerdictResult {
   pkrSavedVsRickshaw: number;
   recommendedAction: string;
 }
+
+export type FleetAlertType = 'overcrowding' | 'bus-bunching' | 'stale-sensor';
+
+export type FleetAlertSeverity = 'critical' | 'warning' | 'info';
+
+export interface FleetAlert {
+  id: string;
+  type: FleetAlertType;
+  severity: FleetAlertSeverity;
+  routeId: CorridorId;
+  busIds: string[];
+  title: string;
+  description: string;
+  recommendation: string;
+  distanceMeters?: number;
+  trailingBusId?: string;
+  staleSeconds?: number;
+  canDispatchRelief?: boolean;
+  reliefBusId?: string;
+}
+
+export interface FleetKpis {
+  activeBusesCount: number;
+  staleBusesCount: number;
+  totalFleetCount: number;
+  totalLiveRiders: number;
+  openAlertsCount: number;
+  criticalAlertsCount: number;
+  bunchingAlertsCount: number;
+  staleAlertsCount: number;
+  corridorHealthPct: number;
+}

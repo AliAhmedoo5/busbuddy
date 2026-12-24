@@ -75,9 +75,10 @@ describe('BusBuddy App Shell & Live 4-Bus Corridor Map', () => {
     expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: 'Control Room' }));
-    expect(screen.getByTestId('control-view-placeholder')).toHaveTextContent(
-      '4 active buses'
+    expect(screen.getByTestId('control-view')).toHaveTextContent(
+      'Transit Control Room'
     );
+    expect(screen.getAllByRole('heading', { level: 1 })).toHaveLength(1);
 
     await user.click(screen.getByRole('button', { name: 'Judge Split' }));
     expect(screen.getByTestId('demo-view-placeholder')).toHaveTextContent(

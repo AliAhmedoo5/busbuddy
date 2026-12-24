@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import maplibregl from 'maplibre-gl';
 import { CORRIDOR_LIST, KARACHI_CENTER, STOPS } from '../domain/catalog';
+import { isBusStale } from '../domain/fleetAlerts';
+import { getBusBearingDegrees } from '../domain/geo';
 import type { CorridorId, LanguageMode, TelemetryPacket, ThemeMode } from '../domain/types';
 import { OfflineTransitCanvas } from './OfflineTransitCanvas';
 
@@ -13,6 +15,7 @@ export interface KarachiMapProps {
   buses: TelemetryPacket[];
   theme: ThemeMode;
   languageMode: LanguageMode;
+  nowMs?: number;
   selectedStopId?: string;
   highlightedCorridors?: CorridorId[];
   highlightedStops?: string[];
@@ -120,6 +123,7 @@ export function KarachiMap({
   buses,
   theme,
   languageMode,
+  nowMs,
   selectedStopId,
   highlightedCorridors = [],
   highlightedStops = [],
@@ -208,25 +212,63 @@ export function KarachiMap({
       to: { lat: number; lng: number };
     }> = [];
 
+    const effectiveNow = nowMs ?? Date.now();
     for (const bus of buses) {
       seenIds.add(bus.busId);
+      const stale = isBusStale(bus, effectiveNow);
+      const bearing = Math.round(getBusBearingDegrees(bus));
+      const ariaLabel = `${bus.busId} ${bus.routeName} towards ${bus.destinationLabel}${stale ? ' (Stale sensor)' : ''}`;
       let marker = markersRef.current.get(bus.busId);
       if (!marker) {
         const el = document.createElement('button');
         el.type = 'button';
-        el.className = 'font-mono-tabular rounded-md border px-1.5 py-0.5 text-[10px] font-bold text-white shadow';
-        el.style.backgroundColor =
+        el.className = 'bg-transparent border-0 p-0 cursor-pointer';
+        el.dataset.stale = stale ? 'true' : 'false';
+        el.style.opacity = stale ? '0.5' : '1';
+        el.setAttribute('aria-label', ariaLabel);
+
+        const pill = document.createElement('span');
+        pill.className =
+          'bus-marker-pill font-mono-tabular inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold text-white shadow';
+        pill.style.backgroundColor =
           bus.fleetType === 'green-line' ? '#007A43' : '#D92332';
-        el.style.borderColor = '#FFFFFF';
-        el.textContent = bus.busId;
-        el.setAttribute('aria-label', `${bus.busId} ${bus.routeName} towards ${bus.destinationLabel}`);
+        pill.style.borderColor = '#FFFFFF';
+        pill.style.opacity = stale ? '0.5' : '1';
+
+        const arrow = document.createElement('span');
+        arrow.className = 'bus-marker-arrow inline-block text-[9px] leading-none';
+        arrow.setAttribute('aria-hidden', 'true');
+        arrow.style.transform = `rotate(${bearing}deg)`;
+        arrow.textContent = '▲';
+
+        const label = document.createElement('span');
+        label.className = 'bus-marker-label';
+        label.textContent = bus.busId;
+
+        pill.appendChild(arrow);
+        pill.appendChild(label);
+        el.appendChild(pill);
         el.addEventListener('click', () => onSelectBus?.(bus.busId));
+
         marker = new maplibregl.Marker({ element: el })
           .setLngLat([bus.lng, bus.lat])
           .addTo(map);
         markersRef.current.set(bus.busId, marker);
         prevPositionsRef.current.set(bus.busId, { lat: bus.lat, lng: bus.lng });
         continue;
+      }
+
+      const el = marker.getElement();
+      el.dataset.stale = stale ? 'true' : 'false';
+      el.style.opacity = stale ? '0.5' : '1';
+      el.setAttribute('aria-label', ariaLabel);
+      const pill = el.querySelector<HTMLElement>('.bus-marker-pill');
+      if (pill) {
+        pill.style.opacity = stale ? '0.5' : '1';
+      }
+      const arrow = el.querySelector<HTMLElement>('.bus-marker-arrow');
+      if (arrow) {
+        arrow.style.transform = `rotate(${bearing}deg)`;
       }
 
       const prev = prevPositionsRef.current.get(bus.busId) ?? {
@@ -269,7 +311,7 @@ export function KarachiMap({
 
     rafId = requestAnimationFrame(step);
     return () => cancelAnimationFrame(rafId);
-  }, [buses, useFallback, onSelectBus]);
+  }, [buses, nowMs, useFallback, onSelectBus]);
 
   if (useFallback) {
     return (
@@ -277,6 +319,7 @@ export function KarachiMap({
         buses={buses}
         theme={theme}
         languageMode={languageMode}
+        nowMs={nowMs}
         selectedStopId={selectedStopId}
         highlightedCorridors={highlightedCorridors}
         highlightedStops={highlightedStops}
