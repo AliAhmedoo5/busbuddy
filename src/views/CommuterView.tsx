@@ -1,5 +1,7 @@
 import { AtThisStopPanel } from '../components/AtThisStopPanel';
+import { CommuterSheet } from '../components/CommuterSheet';
 import { KarachiMap } from '../components/KarachiMap';
+import { PlanTripPanel } from '../components/PlanTripPanel';
 import { useApp } from '../state/AppProvider';
 
 export function CommuterView() {
@@ -12,11 +14,25 @@ export function CommuterView() {
     selectedStopId,
     setSelectedStopId,
     setSelectedBusId,
+    setOriginId,
+    setDestinationId,
     highlightedCorridors,
     highlightedStops,
     setHighlightedCorridors,
     setHighlightedStops,
   } = useApp();
+
+  const applyNayaToZaitoon = () => {
+    setCommuterTab('plan');
+    setOriginId('naya-nazimabad');
+    setDestinationId('zaitoon-ashraf-it-park');
+  };
+
+  const applyUniToClifton = () => {
+    setCommuterTab('plan');
+    setOriginId('karachi-university');
+    setDestinationId('dolmen-mall-clifton');
+  };
 
   const applyBalochColonyScenario = () => {
     setCommuterTab('stop');
@@ -48,12 +64,22 @@ export function CommuterView() {
         />
       </div>
 
-      <aside
-        className="surface-card flex w-full flex-col gap-3 overflow-y-auto p-3 sm:w-[410px] sm:max-w-[44vw] sm:border-s sm:p-4"
-        style={{ maxBlockSize: 'calc(100dvh - 4rem)' }}
-        aria-label="Commuter transit panel"
-      >
+      <CommuterSheet>
         <div className="flex flex-wrap gap-1.5" role="group" aria-label="Quick scenarios">
+          <button
+            type="button"
+            onClick={applyNayaToZaitoon}
+            className="touch-target surface-interactive rounded-full px-3 py-1 text-xs font-semibold"
+          >
+            Naya Nazimabad → Zaitoon Ashraf IT Park
+          </button>
+          <button
+            type="button"
+            onClick={applyUniToClifton}
+            className="touch-target surface-interactive rounded-full px-3 py-1 text-xs font-semibold"
+          >
+            University Rd → Clifton
+          </button>
           <button
             type="button"
             onClick={applyBalochColonyScenario}
@@ -98,8 +124,8 @@ export function CommuterView() {
           </button>
         </div>
 
-        {commuterTab === 'stop' ? <AtThisStopPanel /> : null}
-      </aside>
+        {commuterTab === 'stop' ? <AtThisStopPanel /> : <PlanTripPanel />}
+      </CommuterSheet>
     </div>
   );
 }

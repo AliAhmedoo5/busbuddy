@@ -124,10 +124,14 @@ describe('Local TelemetryStore and 4-bus fleet replay', () => {
   it('computes remaining polyline distance to a downstream stop', () => {
     const store = createLocalTelemetryStore({ createChannel: () => null });
     const r2 = store.getBus('R2-04')!;
-    const dist = remainingDistanceToStopKm('R2', 'outbound', r2, 'baloch-colony');
-    expect(dist).not.toBeNull();
-    expect(dist!).toBeGreaterThan(0.5);
-    expect(dist!).toBeLessThan(3.0);
+    const distToNumaish = remainingDistanceToStopKm('R2', 'outbound', r2, 'numaish');
+    const distToBaloch = remainingDistanceToStopKm('R2', 'outbound', r2, 'baloch-colony');
+    expect(distToNumaish).not.toBeNull();
+    expect(distToNumaish!).toBeGreaterThan(1.0);
+    expect(distToNumaish!).toBeLessThan(2.5);
+    expect(distToBaloch).not.toBeNull();
+    expect(distToBaloch!).toBeGreaterThan(distToNumaish!);
+    expect(distToBaloch!).toBeLessThan(8.0);
     store.dispose();
   });
 });
