@@ -224,19 +224,20 @@ export function KarachiMap({
         el.type = 'button';
         el.className = 'bg-transparent border-0 p-0 cursor-pointer';
         el.dataset.stale = stale ? 'true' : 'false';
-        el.style.opacity = stale ? '0.5' : '1';
         el.setAttribute('aria-label', ariaLabel);
 
         const pill = document.createElement('span');
         pill.className =
-          'bus-marker-pill font-mono-tabular inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[10px] font-bold text-white shadow';
+          'bus-marker-pill font-mono-tabular inline-flex items-center gap-1 rounded-md border px-1.5 py-0.5 text-[0.625rem] font-bold text-white shadow';
         pill.style.backgroundColor =
-          bus.fleetType === 'green-line' ? '#007A43' : '#D92332';
+          bus.fleetType === 'green-line'
+            ? 'var(--fleet-green-line-badge)'
+            : 'var(--fleet-pbs-red)';
         pill.style.borderColor = '#FFFFFF';
         pill.style.opacity = stale ? '0.5' : '1';
 
         const arrow = document.createElement('span');
-        arrow.className = 'bus-marker-arrow inline-block text-[9px] leading-none';
+        arrow.className = 'bus-marker-arrow inline-block text-[0.5625rem] leading-none';
         arrow.setAttribute('aria-hidden', 'true');
         arrow.style.transform = `rotate(${bearing}deg)`;
         arrow.textContent = '▲';
@@ -260,7 +261,6 @@ export function KarachiMap({
 
       const el = marker.getElement();
       el.dataset.stale = stale ? 'true' : 'false';
-      el.style.opacity = stale ? '0.5' : '1';
       el.setAttribute('aria-label', ariaLabel);
       const pill = el.querySelector<HTMLElement>('.bus-marker-pill');
       if (pill) {

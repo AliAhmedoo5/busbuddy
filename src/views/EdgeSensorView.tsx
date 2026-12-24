@@ -336,16 +336,21 @@ export function EdgeSensorView({
     if (control.resetEpoch === lastResetEpochRef.current) return;
     lastResetEpochRef.current = control.resetEpoch;
     publisherRef.current.clearPending();
-    const freshBus = store.getBus(busId);
-    if (freshBus) {
-      counterRef.current.syncFromBus(freshBus);
-      replayRef.current.setIdentity(freshBus.routeId, freshBus.direction, {
-        lat: freshBus.lat,
-        lng: freshBus.lng,
-      });
-      lastPinnedPosRef.current = { lat: freshBus.lat, lng: freshBus.lng };
-    } else {
+    if (store.mode === 'firebase') {
+      // Control doc can arrive before reset bus docs over Firestore: reset counter cleanly
       counterRef.current.reset();
+    } else {
+      const freshBus = store.getBus(busId);
+      if (freshBus) {
+        counterRef.current.syncFromBus(freshBus);
+        replayRef.current.setIdentity(freshBus.routeId, freshBus.direction, {
+          lat: freshBus.lat,
+          lng: freshBus.lng,
+        });
+        lastPinnedPosRef.current = { lat: freshBus.lat, lng: freshBus.lng };
+      } else {
+        counterRef.current.reset();
+      }
     }
     simRef.current.reset();
     setSimActors([]);

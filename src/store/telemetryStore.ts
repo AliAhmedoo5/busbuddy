@@ -94,7 +94,6 @@ function stripResetEpoch(record: FirestoreBusRecord): TelemetryPacket {
 function wireLocalChannel(
   channel: BroadcastChannelLike | null,
   buses: Map<string, TelemetryPacket>,
-  getControl: () => ControlState,
   setControl: (next: ControlState) => void,
   notify: () => void
 ) {
@@ -122,7 +121,6 @@ function wireLocalChannel(
       });
       notify();
     }
-    void getControl;
   };
 }
 
@@ -155,7 +153,6 @@ export function createLocalTelemetryStore(
   wireLocalChannel(
     channel,
     buses,
-    () => control,
     (next) => {
       control = next;
     },
@@ -311,11 +308,16 @@ export function createFirestoreRoomTelemetryStore(
       if (store.mode === 'firebase') {
         transport.writeControl(roomId, nextControl).catch(() => {
           fallbackToLocal();
+          localChannel?.postMessage({
+            type: 'control',
+            control: nextControl,
+          } satisfies LocalStoreMessage);
         });
         transport
           .writeBus(roomId, { ...packet, resetEpoch: nextControl.resetEpoch })
           .catch(() => {
             fallbackToLocal();
+            localChannel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
           });
       } else {
         localChannel?.postMessage({
@@ -352,6 +354,11 @@ export function createFirestoreRoomTelemetryStore(
           .resetRoom(roomId, nextControl, records, busIdsToDelete)
           .catch(() => {
             fallbackToLocal();
+            localChannel?.postMessage({
+              type: 'reset',
+              control: nextControl,
+              buses: initial,
+            } satisfies LocalStoreMessage);
           });
       } else {
         localChannel?.postMessage({
@@ -395,7 +402,6 @@ export function createFirestoreRoomTelemetryStore(
     wireLocalChannel(
       localChannel,
       buses,
-      () => control,
       (next) => {
         control = next;
       },
@@ -410,10 +416,8 @@ export function createFirestoreRoomTelemetryStore(
       (records) => {
         if (disposed || store.mode !== 'firebase') return;
         for (const rec of records) {
-          if (
-            typeof rec.resetEpoch === 'number' &&
-            rec.resetEpoch < control.resetEpoch
-          ) {
+          const recEpoch = typeof rec.resetEpoch === 'number' ? rec.resetEpoch : 0;
+          if (recEpoch < control.resetEpoch) {
             continue;
           }
           if (

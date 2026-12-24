@@ -278,13 +278,19 @@ export function ControlRoomView() {
             <div className="flex flex-wrap items-center gap-1.5 text-[0.6875rem] font-semibold">
               <span
                 className="rounded border px-1.5 py-0.5 text-white"
-                style={{ backgroundColor: '#007A43', borderColor: '#009B55' }}
+                style={{
+                  backgroundColor: 'var(--fleet-green-line-badge)',
+                  borderColor: 'var(--fleet-green-line)',
+                }}
               >
                 GL Breeze
               </span>
               <span
                 className="rounded border px-1.5 py-0.5 text-white"
-                style={{ backgroundColor: '#D92332', borderColor: '#EF4444' }}
+                style={{
+                  backgroundColor: 'var(--fleet-pbs-red)',
+                  borderColor: 'var(--crowd-packed)',
+                }}
               >
                 R1–R3 PBS
               </span>
@@ -384,7 +390,7 @@ export function ControlRoomView() {
                         {isCritical
                           ? 'Critical • Overcrowding'
                           : isWarning
-                            ? 'Warning • Bus Bunching'
+                            ? 'Headway • Bus Bunching'
                             : 'Info • Stale Sensor'}
                       </span>
                       <span
@@ -610,7 +616,7 @@ export function ControlRoomView() {
         <div className="overflow-x-auto">
           <table className="w-full min-w-[540px] border-collapse text-xs">
             <caption className="sr-only">
-              Recent compact telemetry packet payloads showing timestamp, bus ID, measured byte size, and occupancy ratio
+              Recent compact telemetry packet sizes showing timestamp, bus ID, measured byte size, and occupancy ratio
             </caption>
             <thead>
               <tr
@@ -627,7 +633,7 @@ export function ControlRoomView() {
                   Bus ID
                 </th>
                 <th scope="col" className="px-4 py-2 text-start font-semibold">
-                  Payload
+                  Size
                 </th>
                 <th scope="col" className="px-4 py-2 text-start font-semibold">
                   Occupancy

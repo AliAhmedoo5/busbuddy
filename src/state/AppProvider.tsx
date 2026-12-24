@@ -235,8 +235,13 @@ export function AppProvider({
       replay.start();
     }
 
+    const stalenessClock = disableReplayInterval
+      ? null
+      : setInterval(() => setNowMs(Date.now()), 5000);
+
     return () => {
       unsubscribe();
+      if (stalenessClock) clearInterval(stalenessClock);
       replayRef.current?.stop();
       replayRef.current = null;
       if (ownsStoreRef.current) {
