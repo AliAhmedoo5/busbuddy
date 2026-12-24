@@ -1,9 +1,19 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  type ChangeEvent,
+} from 'react';
+import {
+  AlertTriangle,
   ArrowLeftRight,
   Camera,
+  MapPin,
   Pause,
   Play,
+  RefreshCw,
   RotateCcw,
   ShieldCheck,
   Upload,
@@ -14,6 +24,10 @@ import {
   createDoorwayCounter,
   type TripwireOrientation,
 } from '../domain/doorwayCounter';
+import {
+  evaluateGpsReading,
+  type GpsReading,
+} from '../domain/gpsSpeedGuard';
 import {
   createRouteReplayTracker,
   type SpeedPreset,
@@ -29,7 +43,18 @@ import {
   getTelemetryPacketByteSize,
   serializeTelemetryPacket,
 } from '../domain/telemetryPacket';
-import type { CorridorId, Direction, TelemetryPacket } from '../domain/types';
+import type {
+  CorridorId,
+  Direction,
+  GpsSource,
+  TelemetryPacket,
+} from '../domain/types';
+import {
+  INFERENCE_INTERVAL_MS,
+  runSingleFrameInference,
+  type DetectedPersonBox,
+  type PersonDetector,
+} from '../services/visionDetector';
 import { CrowdTierBadge } from '../components/CrowdTierBadge';
 import {
   SensorCctvHud,
@@ -46,6 +71,7 @@ function readQueryDefaults(): {
   busId?: string;
   routeId?: CorridorId;
   direction?: Direction;
+  camMode?: CameraInputMode;
 } {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
@@ -56,7 +82,10 @@ function readQueryDefaults(): {
   const direction =
     rawDir === 'outbound' || rawDir === 'inbound' ? rawDir : undefined;
   const busId = params.get('bus') ?? undefined;
-  return { busId, routeId, direction };
+  const camParam = params.get('cam');
+  const camMode: CameraInputMode | undefined =
+    camParam === 'live' ? 'webcam' : undefined;
+  return { busId, routeId, direction, camMode };
 }
 
 function defaultBusIdForRoute(routeId: CorridorId): string {
@@ -75,7 +104,13 @@ export function EdgeSensorView({
   embedded = false,
   initialBusId,
 }: EdgeSensorViewProps) {
-  const { store, control } = useApp();
+  const {
+    store,
+    control,
+    personDetectorLoader,
+    mediaDevicesProvider,
+    geolocationProvider,
+  } = useApp();
 
   const queryDefaults = useMemo(() => readQueryDefaults(), []);
   const startBus = useMemo(() => {
@@ -92,13 +127,45 @@ export function EdgeSensorView({
   const [direction, setDirection] = useState<Direction>(
     queryDefaults.direction ?? startBus?.direction ?? 'outbound'
   );
-  const [cameraMode, setCameraMode] = useState<CameraInputMode>('simulated');
+  const [cameraMode, setCameraMode] = useState<CameraInputMode>(
+    queryDefaults.camMode ?? 'simulated'
+  );
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
   const [simPreset, setSimPreset] = useState<SimFlowPreset>('normal');
   const [simPaused, setSimPaused] = useState<boolean>(false);
   const [speedPreset, setSpeedPreset] = useState<SpeedPreset>('cruising');
+  const [gpsMode, setGpsMode] = useState<'route-replay' | 'real-gps'>('route-replay');
+  const [gpsSource, setGpsSource] = useState<GpsSource>('route-replay');
+  const [gpsBadgeLabel, setGpsBadgeLabel] = useState<string>('Route Replay');
+  const [gpsError, setGpsError] = useState<string | null>(null);
+  const [isIndoorSafeguardActive, setIsIndoorSafeguardActive] = useState<boolean>(false);
+  const [liveGpsSpeedKmh, setLiveGpsSpeedKmh] = useState<number | null>(null);
+  const [liveGpsSpeedLabel, setLiveGpsSpeedLabel] = useState<string | null>(null);
+  const [liveGpsPos, setLiveGpsPos] = useState<{ lat: number; lng: number } | null>(null);
+
   const [orientation, setOrientation] = useState<TripwireOrientation>('horizontal');
   const [swapInOut, setSwapInOut] = useState<boolean>(false);
   const [fps, setFps] = useState<number>(30);
+
+  const [modelLoading, setModelLoading] = useState<boolean>(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [detections, setDetections] = useState<DetectedPersonBox[]>([]);
+  const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
+  const [uploadedMediaType, setUploadedMediaType] = useState<'image' | 'video' | null>(null);
+
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const uploadedVideoRef = useRef<HTMLVideoElement | null>(null);
+  const uploadedImageRef = useRef<HTMLImageElement | null>(null);
+  const offscreenCanvasRef = useRef<HTMLCanvasElement | null>(
+    typeof document !== 'undefined' ? document.createElement('canvas') : null
+  );
+  const detectorRef = useRef<PersonDetector | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const prevGpsRef = useRef<GpsReading | null>(null);
+  const lastPinnedPosRef = useRef<{ lat: number; lng: number }>({
+    lat: startBus?.lat ?? 24.8601,
+    lng: startBus?.lng ?? 67.0721,
+  });
 
   const counterRef = useRef(
     createDoorwayCounter({
@@ -138,12 +205,47 @@ export function EdgeSensorView({
   const [lastPublishedAt, setLastPublishedAt] = useState<number | null>(null);
   const lastResetEpochRef = useRef(control.resetEpoch);
 
+  const stopWebcamStream = useCallback(() => {
+    if (streamRef.current) {
+      for (const track of streamRef.current.getTracks()) {
+        track.stop();
+      }
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const ensureDetectorLoaded = useCallback(async (): Promise<PersonDetector> => {
+    if (detectorRef.current) return detectorRef.current;
+    setModelLoading(true);
+    try {
+      const detector = await personDetectorLoader();
+      detectorRef.current = detector;
+      return detector;
+    } finally {
+      setModelLoading(false);
+    }
+  }, [personDetectorLoader]);
+
   const buildPacket = useCallback(
-    (nowMs = Date.now()): TelemetryPacket => {
+    (
+      nowMs = Date.now(),
+      overrides?: Partial<Pick<TelemetryPacket, 'lat' | 'lng' | 'speedKmh' | 'gpsSource'>>
+    ): TelemetryPacket => {
       const corridor = CORRIDORS[routeId];
       const spec = FLEET_SPECS[corridor.fleetType];
       const snap = counterRef.current.getSnapshot();
       const rep = replayRef.current.getState();
+
+      const activeLat = overrides?.lat ?? (gpsMode === 'real-gps' && liveGpsPos ? liveGpsPos.lat : rep.lat);
+      const activeLng = overrides?.lng ?? (gpsMode === 'real-gps' && liveGpsPos ? liveGpsPos.lng : rep.lng);
+      const activeSpeed =
+        overrides?.speedKmh ??
+        (gpsMode === 'real-gps' && liveGpsSpeedKmh !== null ? liveGpsSpeedKmh : rep.speedKmh);
+      const activeGpsSource =
+        overrides?.gpsSource ?? (gpsMode === 'real-gps' ? gpsSource : 'route-replay');
 
       return {
         busId,
@@ -152,10 +254,10 @@ export function EdgeSensorView({
         fleetType: corridor.fleetType,
         direction: rep.direction,
         destinationLabel: rep.destinationLabel,
-        lat: rep.lat,
-        lng: rep.lng,
-        speedKmh: rep.speedKmh,
-        gpsSource: 'route-replay',
+        lat: activeLat,
+        lng: activeLng,
+        speedKmh: activeSpeed,
+        gpsSource: activeGpsSource,
         boardedCount: snap.boardedCount,
         alightedCount: snap.alightedCount,
         occupancy: snap.occupancy,
@@ -167,7 +269,7 @@ export function EdgeSensorView({
         timestamp: nowMs,
       };
     },
-    [busId, fps, routeId]
+    [busId, fps, gpsMode, gpsSource, liveGpsPos, liveGpsSpeedKmh, routeId]
   );
 
   const syncUiFromRefs = useCallback(() => {
@@ -175,17 +277,24 @@ export function EdgeSensorView({
     setReplayState(replayRef.current.getState());
   }, []);
 
-  const currentPacket = useMemo(() => buildPacket(Date.now()), [buildPacket, counterSnap, replayState]);
+  const currentPacket = useMemo(
+    () => buildPacket(Date.now()),
+    [buildPacket, counterSnap, replayState]
+  );
   const packetJson = useMemo(() => serializeTelemetryPacket(currentPacket), [currentPacket]);
   const packetBytes = useMemo(() => getTelemetryPacketByteSize(currentPacket), [currentPacket]);
 
-  // Dispose publisher timers on unmount
+  // Cleanup on unmount
   useEffect(() => {
     const pub = publisherRef.current;
     return () => {
       pub.dispose();
+      stopWebcamStream();
+      if (uploadedUrl) {
+        URL.revokeObjectURL(uploadedUrl);
+      }
     };
-  }, []);
+  }, [stopWebcamStream, uploadedUrl]);
 
   // Honor global Reset Demo from TopNavBar
   useEffect(() => {
@@ -198,6 +307,7 @@ export function EdgeSensorView({
         lat: freshBus.lat,
         lng: freshBus.lng,
       });
+      lastPinnedPosRef.current = { lat: freshBus.lat, lng: freshBus.lng };
     } else {
       counterRef.current.reset();
     }
@@ -225,7 +335,9 @@ export function EdgeSensorView({
       }
       frameCount += 1;
       if (now - lastFpsSample >= 1000) {
-        setFps(Math.min(30, Math.max(8, Math.round((frameCount * 1000) / (now - lastFpsSample)))));
+        setFps(
+          Math.min(30, Math.max(8, Math.round((frameCount * 1000) / (now - lastFpsSample))))
+        );
         frameCount = 0;
         lastFpsSample = now;
       }
@@ -234,17 +346,238 @@ export function EdgeSensorView({
     return () => clearInterval(interval);
   }, [buildPacket, cameraMode]);
 
+  // My Webcam mode: lazy-load COCO-SSD, open getUserMedia, run ~8-10 Hz inference
+  useEffect(() => {
+    if (cameraMode !== 'webcam') {
+      stopWebcamStream();
+      return;
+    }
+
+    let cancelled = false;
+    let inferTimer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
+
+    setCameraError(null);
+    setDetections([]);
+
+    const startWebcam = async () => {
+      if (!mediaDevicesProvider || typeof mediaDevicesProvider.getUserMedia !== 'function') {
+        if (!cancelled) {
+          setCameraError('Webcam API is unavailable in this browser. Switch to Simulated Doorway or use Stage Overrides.');
+        }
+        return;
+      }
+
+      try {
+        const detector = await ensureDetectorLoaded();
+        if (cancelled) return;
+
+        const stream = await mediaDevicesProvider.getUserMedia({
+          video: {
+            facingMode,
+            width: { ideal: 640 },
+            height: { ideal: 360 },
+          },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
+
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          videoRef.current.play?.().catch(() => {});
+        }
+
+        inferTimer = setInterval(async () => {
+          if (cancelled || inFlight || !videoRef.current) return;
+          inFlight = true;
+          const startedAt = Date.now();
+          try {
+            const boxes = await runSingleFrameInference(
+              detector,
+              videoRef.current,
+              offscreenCanvasRef.current
+            );
+            if (cancelled) return;
+            setDetections(boxes);
+            const events = counterRef.current.processFrame(boxes, startedAt);
+            if (events.length > 0) {
+              setCounterSnap(counterRef.current.getSnapshot());
+              const sent = publisherRef.current.publishNow(buildPacket(startedAt), startedAt);
+              if (sent) setLastPublishedAt(startedAt);
+            }
+            const elapsed = Math.max(1, Date.now() - startedAt);
+            setFps(Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS)))));
+          } catch {
+            // Skip transient frame error
+          } finally {
+            inFlight = false;
+          }
+        }, INFERENCE_INTERVAL_MS);
+      } catch (err) {
+        if (!cancelled) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'Camera permission denied or on-device model failed to load.';
+          setCameraError(
+            `${message} You can switch back to Simulated Doorway or use Stage Overrides.`
+          );
+        }
+      }
+    };
+
+    startWebcam();
+
+    return () => {
+      cancelled = true;
+      if (inferTimer) clearInterval(inferTimer);
+      stopWebcamStream();
+    };
+  }, [buildPacket, cameraMode, ensureDetectorLoaded, facingMode, mediaDevicesProvider, stopWebcamStream]);
+
+  // Uploaded Video mode: ~8-10 Hz inference loop
+  useEffect(() => {
+    if (cameraMode !== 'upload' || uploadedMediaType !== 'video' || !uploadedUrl) {
+      return;
+    }
+
+    let cancelled = false;
+    let inFlight = false;
+    let inferTimer: ReturnType<typeof setInterval> | null = null;
+
+    const startVideoDetection = async () => {
+      setCameraError(null);
+      try {
+        const detector = await ensureDetectorLoaded();
+        if (cancelled) return;
+
+        inferTimer = setInterval(async () => {
+          if (cancelled || inFlight || !uploadedVideoRef.current) return;
+          inFlight = true;
+          const now = Date.now();
+          try {
+            const boxes = await runSingleFrameInference(
+              detector,
+              uploadedVideoRef.current,
+              offscreenCanvasRef.current
+            );
+            if (cancelled) return;
+            setDetections(boxes);
+            const events = counterRef.current.processFrame(boxes, now);
+            if (events.length > 0) {
+              setCounterSnap(counterRef.current.getSnapshot());
+              const sent = publisherRef.current.publishNow(buildPacket(now), now);
+              if (sent) setLastPublishedAt(now);
+            }
+          } catch {
+            // Ignore transient decode error
+          } finally {
+            inFlight = false;
+          }
+        }, INFERENCE_INTERVAL_MS);
+      } catch (err) {
+        if (!cancelled) {
+          const message =
+            err instanceof Error && err.message
+              ? err.message
+              : 'On-device COCO-SSD model failed to load.';
+          setCameraError(`${message} Switch back to Simulated Doorway or use Stage Overrides.`);
+        }
+      }
+    };
+
+    startVideoDetection();
+    return () => {
+      cancelled = true;
+      if (inferTimer) clearInterval(inferTimer);
+    };
+  }, [buildPacket, cameraMode, ensureDetectorLoaded, uploadedMediaType, uploadedUrl]);
+
+  // Real Device GPS mode
+  useEffect(() => {
+    if (gpsMode !== 'real-gps') {
+      setGpsSource('route-replay');
+      setGpsBadgeLabel('Route Replay');
+      setIsIndoorSafeguardActive(false);
+      setGpsError(null);
+      prevGpsRef.current = null;
+      return;
+    }
+
+    if (!geolocationProvider || typeof geolocationProvider.watchPosition !== 'function') {
+      setGpsError('Geolocation is unavailable in this browser. Staying on Route Replay.');
+      setGpsMode('route-replay');
+      return;
+    }
+
+    setGpsError(null);
+    const watchId = geolocationProvider.watchPosition(
+      (position) => {
+        const reading: GpsReading = {
+          lat: position.coords.latitude,
+          lng: position.coords.longitude,
+          speedMs: position.coords.speed,
+          timestampMs: position.timestamp || Date.now(),
+        };
+        const evaluated = evaluateGpsReading(
+          reading,
+          prevGpsRef.current,
+          routeId,
+          direction,
+          lastPinnedPosRef.current
+        );
+        prevGpsRef.current = reading;
+        if (!evaluated.isIndoorSafeguardActive) {
+          lastPinnedPosRef.current = { lat: evaluated.lat, lng: evaluated.lng };
+        }
+        setLiveGpsPos({ lat: evaluated.lat, lng: evaluated.lng });
+        setLiveGpsSpeedKmh(evaluated.speedKmh);
+        setLiveGpsSpeedLabel(evaluated.speedLabel);
+        setGpsSource(evaluated.gpsSource);
+        setGpsBadgeLabel(evaluated.badgeLabel);
+        setIsIndoorSafeguardActive(evaluated.isIndoorSafeguardActive);
+
+        const now = Date.now();
+        const sent = publisherRef.current.publishNow(
+          buildPacket(now, {
+            lat: evaluated.lat,
+            lng: evaluated.lng,
+            speedKmh: evaluated.speedKmh,
+            gpsSource: evaluated.gpsSource,
+          }),
+          now
+        );
+        if (sent) setLastPublishedAt(now);
+      },
+      (err) => {
+        setGpsError(err.message || 'Location permission denied.');
+      },
+      { enableHighAccuracy: true, maximumAge: 2000 }
+    );
+
+    return () => {
+      geolocationProvider.clearWatch(watchId);
+    };
+  }, [buildPacket, direction, geolocationProvider, gpsMode, routeId]);
+
   // 3s telemetry heartbeat & route replay advancement
   useEffect(() => {
     const timer = setInterval(() => {
       const now = Date.now();
-      const step = replayRef.current.advance(3000);
-      if (step.reversed) {
-        counterRef.current.resetForTerminalReversal();
-        setDirection(step.direction);
+      if (gpsMode === 'route-replay') {
+        const step = replayRef.current.advance(3000);
+        if (step.reversed) {
+          counterRef.current.resetForTerminalReversal();
+          setDirection(step.direction);
+        }
+        lastPinnedPosRef.current = { lat: step.lat, lng: step.lng };
+        setReplayState(step);
+        setCounterSnap(counterRef.current.getSnapshot());
       }
-      setReplayState(step);
-      setCounterSnap(counterRef.current.getSnapshot());
 
       const packet = buildPacket(now);
       const sent = publisherRef.current.publishHeartbeat(packet, now);
@@ -252,7 +585,77 @@ export function EdgeSensorView({
     }, 3000);
 
     return () => clearInterval(timer);
-  }, [buildPacket]);
+  }, [buildPacket, gpsMode]);
+
+  const handleUploadFile = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+
+    if (uploadedUrl) {
+      URL.revokeObjectURL(uploadedUrl);
+    }
+
+    const isVideo = file.type.startsWith('video/');
+    const objectUrl = URL.createObjectURL(file);
+    setUploadedUrl(objectUrl);
+    setUploadedMediaType(isVideo ? 'video' : 'image');
+    setCameraError(null);
+    setDetections([]);
+
+    if (!isVideo) {
+      try {
+        const detector = await ensureDetectorLoaded();
+        const img = uploadedImageRef.current;
+        if (img) {
+          const boxes = await runSingleFrameInference(
+            detector,
+            img,
+            offscreenCanvasRef.current
+          );
+          setDetections(boxes);
+          const now = Date.now();
+          const events = counterRef.current.processFrame(boxes, now);
+          if (events.length > 0) {
+            setCounterSnap(counterRef.current.getSnapshot());
+            const sent = publisherRef.current.publishNow(buildPacket(now), now);
+            if (sent) setLastPublishedAt(now);
+          }
+        }
+      } catch (err) {
+        const message =
+          err instanceof Error && err.message
+            ? err.message
+            : 'On-device COCO-SSD model failed to load.';
+        setCameraError(`${message} Switch back to Simulated Doorway or use Stage Overrides.`);
+      }
+    }
+  };
+
+  const handleUploadedImageLoad = async () => {
+    if (!uploadedImageRef.current) return;
+    try {
+      const detector = await ensureDetectorLoaded();
+      const boxes = await runSingleFrameInference(
+        detector,
+        uploadedImageRef.current,
+        offscreenCanvasRef.current
+      );
+      setDetections(boxes);
+      const now = Date.now();
+      const events = counterRef.current.processFrame(boxes, now);
+      if (events.length > 0) {
+        setCounterSnap(counterRef.current.getSnapshot());
+        const sent = publisherRef.current.publishNow(buildPacket(now), now);
+        if (sent) setLastPublishedAt(now);
+      }
+    } catch (err) {
+      const message =
+        err instanceof Error && err.message
+          ? err.message
+          : 'On-device COCO-SSD model failed to load.';
+      setCameraError(`${message} Switch back to Simulated Doorway or use Stage Overrides.`);
+    }
+  };
 
   const handleRouteChange = (nextRoute: CorridorId) => {
     const nextBusId = defaultBusIdForRoute(nextRoute);
@@ -268,6 +671,7 @@ export function EdgeSensorView({
         lat: existing.lat,
         lng: existing.lng,
       });
+      lastPinnedPosRef.current = { lat: existing.lat, lng: existing.lng };
     } else {
       counterRef.current.setFleetType(CORRIDORS[nextRoute].fleetType);
       counterRef.current.reset();
@@ -288,11 +692,18 @@ export function EdgeSensorView({
   };
 
   const handleSpeedPreset = (preset: SpeedPreset) => {
+    setGpsMode('route-replay');
     setSpeedPreset(preset);
     replayRef.current.setSpeedPreset(preset);
     setReplayState(replayRef.current.getState());
     const now = Date.now();
-    const sent = publisherRef.current.publishNow(buildPacket(now), now);
+    const sent = publisherRef.current.publishNow(
+      buildPacket(now, {
+        speedKmh: replayRef.current.getState().speedKmh,
+        gpsSource: 'route-replay',
+      }),
+      now
+    );
     if (sent) setLastPublishedAt(now);
   };
 
@@ -342,9 +753,11 @@ export function EdgeSensorView({
   const corridor = CORRIDORS[routeId];
   const crowdTier = classifyCrowdTier(counterSnap.occupancy, corridor.fleetType);
   const speedLabel =
-    replayState.speedKmh === 0
-      ? '0 km/h (At Rest)'
-      : `${replayState.speedKmh} km/h`;
+    gpsMode === 'real-gps' && liveGpsSpeedLabel
+      ? liveGpsSpeedLabel
+      : replayState.speedKmh === 0
+        ? '0 km/h (At Rest)'
+        : `${replayState.speedKmh} km/h`;
 
   const HeadingTag = embedded ? 'h2' : 'h1';
 
@@ -423,6 +836,39 @@ export function EdgeSensorView({
         </label>
       </div>
 
+      {/* Inline Camera / Model Recovery Notice */}
+      {cameraError && (
+        <div
+          role="alert"
+          className="flex flex-wrap items-center justify-between gap-2 rounded-xl border p-3 text-xs sm:text-sm"
+          style={{
+            backgroundColor: 'rgba(239, 68, 68, 0.14)',
+            borderColor: '#EF4444',
+            color: 'var(--text-primary)',
+          }}
+        >
+          <span className="inline-flex items-center gap-2 font-medium">
+            <AlertTriangle className="size-4 shrink-0 text-red-400" aria-hidden="true" />
+            {cameraError}
+          </span>
+          <button
+            type="button"
+            onClick={() => {
+              setCameraError(null);
+              setCameraMode('simulated');
+            }}
+            className="touch-target rounded-lg border px-3 py-1.5 text-xs font-bold"
+            style={{
+              backgroundColor: 'var(--grab-bar-yellow)',
+              borderColor: 'var(--grab-bar-yellow)',
+              color: '#0B0E11',
+            }}
+          >
+            Switch to Simulated Doorway
+          </button>
+        </div>
+      )}
+
       {/* Always-Dark CCTV HUD */}
       <SensorCctvHud
         busId={busId}
@@ -438,7 +884,20 @@ export function EdgeSensorView({
         swapInOut={swapInOut}
         cameraMode={cameraMode}
         actors={simActors}
+        detections={detections}
+        videoRef={videoRef}
+        uploadedImageUrl={uploadedUrl}
+        uploadedVideoRef={uploadedVideoRef}
+        uploadedMediaType={uploadedMediaType}
+        uploadedImageRef={uploadedImageRef}
+        isIndoorSafeguardActive={isIndoorSafeguardActive}
       />
+
+      {modelLoading && (
+        <p className="font-mono-tabular text-xs font-semibold text-amber-400" aria-live="polite">
+          Loading on-device COCO-SSD detector (320×240 offscreen buffer)...
+        </p>
+      )}
 
       {/* Live Occupancy & Crowd Tier Bar */}
       <div className="surface-card flex flex-col gap-2 rounded-xl p-3">
@@ -460,7 +919,10 @@ export function EdgeSensorView({
             type="button"
             role="tab"
             aria-selected={cameraMode === 'simulated'}
-            onClick={() => setCameraMode('simulated')}
+            onClick={() => {
+              setCameraError(null);
+              setCameraMode('simulated');
+            }}
             className="touch-target rounded-lg border px-2 py-2 text-xs font-semibold sm:text-sm"
             style={{
               backgroundColor:
@@ -501,7 +963,10 @@ export function EdgeSensorView({
             type="button"
             role="tab"
             aria-selected={cameraMode === 'upload'}
-            onClick={() => setCameraMode('upload')}
+            onClick={() => {
+              setCameraError(null);
+              setCameraMode('upload');
+            }}
             className="touch-target inline-flex items-center justify-center gap-1 rounded-lg border px-2 py-2 text-xs font-semibold sm:text-sm"
             style={{
               backgroundColor:
@@ -575,6 +1040,53 @@ export function EdgeSensorView({
           </div>
         )}
 
+        {/* Webcam Controls */}
+        {cameraMode === 'webcam' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Active lens: <strong className="uppercase">{facingMode === 'environment' ? 'Rear' : 'Front'}</strong> • 320×240 local inference
+            </span>
+            <button
+              type="button"
+              onClick={() =>
+                setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
+              }
+              className="touch-target surface-interactive inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
+            >
+              <RefreshCw className="size-3.5" aria-hidden="true" />
+              Switch Camera ({facingMode === 'environment' ? 'Front' : 'Rear'})
+            </button>
+          </div>
+        )}
+
+        {/* Upload Media Controls */}
+        {cameraMode === 'upload' && (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <label className="touch-target surface-interactive inline-flex cursor-pointer items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold">
+              <Upload className="size-3.5" aria-hidden="true" />
+              Choose Photo or Video
+              <input
+                type="file"
+                accept="image/*,video/*"
+                onChange={handleUploadFile}
+                aria-label="Upload doorway photo or video"
+                className="sr-only"
+              />
+            </label>
+            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Processed 100% locally via COCO-SSD • 0 B uploaded
+            </span>
+            {uploadedMediaType === 'image' && uploadedUrl && (
+              <img
+                src={uploadedUrl}
+                alt=""
+                onLoad={handleUploadedImageLoad}
+                className="hidden"
+              />
+            )}
+          </div>
+        )}
+
         {/* Tripwire Controls */}
         <div className="grid grid-cols-2 gap-2">
           <button
@@ -596,11 +1108,77 @@ export function EdgeSensorView({
         </div>
       </div>
 
-      {/* Live Route Replay Speed Controls */}
-      <div className="surface-card flex flex-wrap items-center justify-between gap-2 rounded-xl p-3">
-        <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-          Route Replay Speed
-        </span>
+      {/* Speed & GPS Controls */}
+      <div className="surface-card flex flex-col gap-2 rounded-xl p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+              Speed Source
+            </span>
+            <button
+              type="button"
+              onClick={() => setGpsMode('route-replay')}
+              aria-pressed={gpsMode === 'route-replay'}
+              className="touch-target rounded-md border px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor:
+                  gpsMode === 'route-replay'
+                    ? 'var(--tripwire-blue)'
+                    : 'var(--surface-interactive)',
+                borderColor:
+                  gpsMode === 'route-replay'
+                    ? 'var(--tripwire-blue)'
+                    : 'var(--border-hairline)',
+                color: gpsMode === 'route-replay' ? '#0B0E11' : 'var(--text-primary)',
+              }}
+            >
+              Route Replay
+            </button>
+            <button
+              type="button"
+              onClick={() => setGpsMode('real-gps')}
+              aria-pressed={gpsMode === 'real-gps'}
+              className="touch-target inline-flex items-center gap-1 rounded-md border px-2.5 py-1 text-xs font-semibold"
+              style={{
+                backgroundColor:
+                  gpsMode === 'real-gps'
+                    ? 'var(--fleet-green-line-badge)'
+                    : 'var(--surface-interactive)',
+                borderColor:
+                  gpsMode === 'real-gps'
+                    ? 'var(--fleet-green-line)'
+                    : 'var(--border-hairline)',
+                color: gpsMode === 'real-gps' ? '#FFFFFF' : 'var(--text-primary)',
+              }}
+            >
+              <MapPin className="size-3.5" aria-hidden="true" />
+              Real Device GPS
+            </button>
+          </div>
+
+          <span
+            className="font-mono-tabular rounded border px-2 py-0.5 text-[0.6875rem] font-semibold"
+            data-testid="gps-status-badge"
+            style={{
+              backgroundColor: isIndoorSafeguardActive
+                ? 'rgba(245, 158, 11, 0.16)'
+                : 'var(--surface-interactive)',
+              borderColor: isIndoorSafeguardActive
+                ? '#F59E0B'
+                : 'var(--border-hairline)',
+              color: isIndoorSafeguardActive ? '#FBBF24' : 'var(--text-primary)',
+            }}
+          >
+            {gpsBadgeLabel}
+          </span>
+        </div>
+
+        {gpsError && (
+          <p role="alert" className="text-xs font-medium text-red-400">
+            {gpsError}
+          </p>
+        )}
+
         <div className="flex flex-wrap gap-1.5">
           {([
             { id: 'cruising', label: 'Cruising' },
@@ -611,18 +1189,21 @@ export function EdgeSensorView({
               key={opt.id}
               type="button"
               onClick={() => handleSpeedPreset(opt.id)}
-              aria-pressed={speedPreset === opt.id}
+              aria-pressed={gpsMode === 'route-replay' && speedPreset === opt.id}
               className="touch-target rounded-md border px-2.5 py-1.5 text-xs font-semibold"
               style={{
                 backgroundColor:
-                  speedPreset === opt.id
+                  gpsMode === 'route-replay' && speedPreset === opt.id
                     ? 'var(--tripwire-blue)'
                     : 'var(--surface-interactive)',
                 borderColor:
-                  speedPreset === opt.id
+                  gpsMode === 'route-replay' && speedPreset === opt.id
                     ? 'var(--tripwire-blue)'
                     : 'var(--border-hairline)',
-                color: speedPreset === opt.id ? '#0B0E11' : 'var(--text-primary)',
+                color:
+                  gpsMode === 'route-replay' && speedPreset === opt.id
+                    ? '#0B0E11'
+                    : 'var(--text-primary)',
               }}
             >
               {opt.label}
@@ -698,7 +1279,10 @@ export function EdgeSensorView({
         data-testid="sensor-telemetry-footer"
       >
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-          <span className="font-mono-tabular font-semibold" style={{ color: 'var(--crowd-seats-free)' }}>
+          <span
+            className="font-mono-tabular font-semibold"
+            style={{ color: 'var(--crowd-seats-free)' }}
+          >
             {packetBytes} B Telemetry Packet • 0 B video uploaded
           </span>
           <span style={{ color: 'var(--text-secondary)' }}>

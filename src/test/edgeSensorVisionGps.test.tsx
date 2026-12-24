@@ -1,0 +1,267 @@
+import { act, render, screen, waitFor } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { describe, expect, it, vi } from 'vitest';
+import { AppShell } from '../App';
+import { STOPS } from '../domain/catalog';
+import {
+  AppProvider,
+  type GeolocationLike,
+  type MediaDevicesLike,
+} from '../state/AppProvider';
+import { createLocalTelemetryStore } from '../store/telemetryStore';
+import type { PersonDetectorLoader } from '../services/visionDetector';
+
+function createFakeStream() {
+  const stop = vi.fn();
+  return {
+    stream: {
+      getTracks: () => [{ stop }],
+    } as unknown as MediaStream,
+    stop,
+  };
+}
+
+describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
+  it('never loads COCO-SSD on initial page load in default Simulated Doorway mode', () => {
+    const loader = vi.fn<PersonDetectorLoader>();
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    expect(screen.getByRole('tab', { name: /Simulated Doorway/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(loader).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('lazy-loads detector on My Webcam, uses iOS-safe inline video, toggles rear/front lens, and feeds crossings', async () => {
+    const user = userEvent.setup();
+    const firstStream = createFakeStream();
+    const secondStream = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValueOnce(firstStream.stream)
+      .mockResolvedValueOnce(secondStream.stream);
+
+    const detect = vi.fn().mockResolvedValue([
+      { x: 0.5, y: 0.72, score: 0.91, bbox: [0.42, 0.55, 0.16, 0.34] as [number, number, number, number] },
+    ]);
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({ detect });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(() => {
+      expect(loader).toHaveBeenCalledTimes(1);
+      expect(getUserMedia).toHaveBeenCalledWith(
+        expect.objectContaining({
+          audio: false,
+          video: expect.objectContaining({ facingMode: 'environment' }),
+        })
+      );
+    });
+
+    const video = screen.getByTestId('sensor-webcam-video') as HTMLVideoElement;
+    expect(video.muted).toBe(true);
+    expect(video.playsInline).toBe(true);
+    expect(video.autoplay).toBe(true);
+
+    // Toggle Rear -> Front camera
+    await user.click(screen.getByRole('button', { name: /Switch Camera \(Front\)/i }));
+    await waitFor(() => {
+      expect(firstStream.stop).toHaveBeenCalled();
+      expect(getUserMedia).toHaveBeenLastCalledWith(
+        expect.objectContaining({
+          video: expect.objectContaining({ facingMode: 'user' }),
+        })
+      );
+    });
+
+    expect(screen.getByTestId('sensor-telemetry-footer')).toHaveTextContent(
+      /0 B video uploaded/i
+    );
+    store.dispose();
+  });
+
+  it('shows inline recovery alert on denied webcam permission and allows switching back to Simulated Doorway + Stage Overrides', async () => {
+    const user = userEvent.setup();
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValue(new Error('Permission denied (NotAllowedError)'));
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const initialOcc = store.getBus('R2-04')!.occupancy;
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/Permission denied/i);
+
+    // Stage Overrides still work while in recovery
+    await user.click(screen.getByRole('button', { name: '+5' }));
+    expect(store.getBus('R2-04')!.occupancy).toBe(initialOcc + 5);
+
+    // Instant switch back to Simulated Doorway
+    await user.click(
+      screen.getByRole('button', { name: /Switch to Simulated Doorway/i })
+    );
+    expect(screen.getByRole('tab', { name: /Simulated Doorway/i })).toHaveAttribute(
+      'aria-selected',
+      'true'
+    );
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    store.dispose();
+  });
+
+  it('activates inline recovery alert when COCO-SSD model fails to load', async () => {
+    const user = userEvent.setup();
+    const loader = vi
+      .fn<PersonDetectorLoader>()
+      .mockRejectedValue(new Error('COCO-SSD weights failed to load'));
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia: vi.fn() }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(/COCO-SSD weights failed to load/i);
+    store.dispose();
+  });
+
+  it('handles Real Device GPS speed, stationary state, and > 2 km indoor off-corridor safeguard', async () => {
+    const user = userEvent.setup();
+    let onSuccess: PositionCallback | null = null;
+    const clearWatch = vi.fn();
+    const geolocation: GeolocationLike = {
+      watchPosition: vi.fn((cb) => {
+        onSuccess = cb;
+        return 42;
+      }),
+      clearWatch,
+    };
+
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const startBus = store.getBus('R2-04')!;
+    const pinnedLat = startBus.lat;
+    const pinnedLng = startBus.lng;
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        geolocationProvider={geolocation}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: /Real Device GPS/i }));
+    expect(geolocation.watchPosition).toHaveBeenCalled();
+
+    // 1. On-corridor moving sample (10 m/s = 36 km/h)
+    const baloch = STOPS['baloch-colony'];
+    await act(async () => {
+      onSuccess?.({
+        coords: {
+          latitude: baloch.lat,
+          longitude: baloch.lng,
+          speed: 10,
+        } as GeolocationCoordinates,
+        timestamp: 10_000,
+      } as GeolocationPosition);
+    });
+    expect(screen.getByTestId('sensor-hud-top-right')).toHaveTextContent('36 km/h');
+    expect(screen.getByTestId('gps-status-badge')).toHaveTextContent('Real GPS');
+    expect(store.getBus('R2-04')?.gpsSource).toBe('real-gps');
+
+    // 2. Stationary sample -> 0 km/h (At Rest)
+    await act(async () => {
+      onSuccess?.({
+        coords: {
+          latitude: baloch.lat,
+          longitude: baloch.lng,
+          speed: 0.1,
+        } as GeolocationCoordinates,
+        timestamp: 15_000,
+      } as GeolocationPosition);
+    });
+    expect(screen.getByTestId('sensor-hud-top-right')).toHaveTextContent(
+      '0 km/h (At Rest)'
+    );
+
+    // 3. Far off-corridor indoor sample (> 2 km away) retains live speed but pins marker
+    await act(async () => {
+      onSuccess?.({
+        coords: {
+          latitude: 24.81,
+          longitude: 66.92,
+          speed: 8, // 29 km/h
+        } as GeolocationCoordinates,
+        timestamp: 20_000,
+      } as GeolocationPosition);
+    });
+    expect(screen.getByTestId('gps-status-badge')).toHaveTextContent(
+      'GPS Speed Only (Indoor)'
+    );
+    expect(screen.getByTestId('sensor-hud-top-right')).toHaveTextContent('29 km/h');
+    // Confirm indoor safeguard never jumps away from on-corridor coordinates
+    const busAfter = store.getBus('R2-04')!;
+    expect(busAfter.lat).toBeCloseTo(baloch.lat, 4);
+    expect(busAfter.lng).toBeCloseTo(baloch.lng, 4);
+    expect(Math.abs(busAfter.lat - pinnedLat)).toBeLessThan(0.1);
+    expect(Math.abs(busAfter.lng - pinnedLng)).toBeLessThan(0.1);
+
+    // Switching back to Route Replay clears geolocation watch
+    await user.click(screen.getByRole('button', { name: 'Route Replay' }));
+    expect(clearWatch).toHaveBeenCalledWith(42);
+    store.dispose();
+  });
+});

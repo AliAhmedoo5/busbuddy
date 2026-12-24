@@ -1,0 +1,134 @@
+import type { CentroidDetection } from '../domain/doorwayCounter';
+
+export const INFERENCE_WIDTH = 320;
+export const INFERENCE_HEIGHT = 240;
+export const INFERENCE_INTERVAL_MS = 110; // ~9 Hz
+export const HUD_RENDER_INTERVAL_MS = 33; // ~30 fps
+
+export interface DetectedPersonBox extends CentroidDetection {
+  x: number;
+  y: number;
+  score: number;
+  bbox: [number, number, number, number];
+}
+
+export type VisionSourceElement =
+  | HTMLVideoElement
+  | HTMLImageElement
+  | HTMLCanvasElement;
+
+export interface PersonDetector {
+  detect(
+    input: VisionSourceElement,
+    options?: { minScore?: number; maxNumBoxes?: number }
+  ): Promise<DetectedPersonBox[]>;
+  dispose?(): void;
+}
+
+export type PersonDetectorLoader = () => Promise<PersonDetector>;
+
+interface RawCocoPrediction {
+  bbox: [number, number, number, number];
+  class: string;
+  score: number;
+}
+
+function drawToOffscreenBuffer(
+  source: VisionSourceElement,
+  canvas: HTMLCanvasElement
+): HTMLCanvasElement {
+  canvas.width = INFERENCE_WIDTH;
+  canvas.height = INFERENCE_HEIGHT;
+  let ctx: CanvasRenderingContext2D | null = null;
+  try {
+    ctx = canvas.getContext('2d');
+  } catch {
+    ctx = null;
+  }
+  if (ctx) {
+    ctx.clearRect(0, 0, INFERENCE_WIDTH, INFERENCE_HEIGHT);
+    ctx.drawImage(source, 0, 0, INFERENCE_WIDTH, INFERENCE_HEIGHT);
+  }
+  return canvas;
+}
+
+function normalizePersonPredictions(
+  predictions: RawCocoPrediction[],
+  width: number,
+  height: number
+): DetectedPersonBox[] {
+  return predictions
+    .filter((p) => p.class === 'person')
+    .map((p) => {
+      const [bx, by, bw, bh] = p.bbox;
+      const nx = Math.max(0, Math.min(1, bx / width));
+      const ny = Math.max(0, Math.min(1, by / height));
+      const nw = Math.max(0, Math.min(1 - nx, bw / width));
+      const nh = Math.max(0, Math.min(1 - ny, bh / height));
+      return {
+        x: nx + nw / 2,
+        y: ny + nh / 2,
+        score: p.score,
+        bbox: [nx, ny, nw, nh],
+      };
+    });
+}
+
+export function createLazyCocoSsdLoader(): PersonDetectorLoader {
+  let cachedPromise: Promise<PersonDetector> | null = null;
+
+  return () => {
+    if (cachedPromise) return cachedPromise;
+
+    cachedPromise = (async () => {
+      const [tf, cocoSsd] = await Promise.all([
+        import('@tensorflow/tfjs'),
+        import('@tensorflow-models/coco-ssd'),
+      ]);
+
+      try {
+        await tf.setBackend('webgl');
+      } catch {
+        await tf.setBackend('cpu');
+      }
+      await tf.ready();
+
+      const model = await cocoSsd.load({ base: 'lite_mobilenet_v2' });
+      const offscreenCanvas =
+        typeof document !== 'undefined' ? document.createElement('canvas') : null;
+
+      return {
+        async detect(input, options) {
+          const target = offscreenCanvas
+            ? drawToOffscreenBuffer(input, offscreenCanvas)
+            : input;
+          const raw = await model.detect(
+            target,
+            options?.maxNumBoxes ?? 20,
+            options?.minScore ?? 0.45
+          );
+          return normalizePersonPredictions(raw, INFERENCE_WIDTH, INFERENCE_HEIGHT);
+        },
+        dispose() {
+          model.dispose();
+        },
+      };
+    })();
+
+    return cachedPromise.catch((err) => {
+      cachedPromise = null;
+      throw err;
+    });
+  };
+}
+
+export async function runSingleFrameInference(
+  detector: PersonDetector,
+  source: VisionSourceElement,
+  offscreenCanvas?: HTMLCanvasElement | null
+): Promise<DetectedPersonBox[]> {
+  const target = offscreenCanvas
+    ? drawToOffscreenBuffer(source, offscreenCanvas)
+    : source;
+  return detector.detect(target, { maxNumBoxes: 20, minScore: 0.45 });
+}

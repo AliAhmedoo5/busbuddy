@@ -23,6 +23,23 @@ import type {
 } from '../domain/types';
 import { createFleetReplayEngine, type FleetReplayEngine } from '../store/fleetReplay';
 import { createLocalTelemetryStore } from '../store/telemetryStore';
+import {
+  createLazyCocoSsdLoader,
+  type PersonDetectorLoader,
+} from '../services/visionDetector';
+
+export interface MediaDevicesLike {
+  getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
+}
+
+export interface GeolocationLike {
+  watchPosition(
+    successCallback: PositionCallback,
+    errorCallback?: PositionErrorCallback | null,
+    options?: PositionOptions
+  ): number;
+  clearWatch(watchId: number): void;
+}
 
 export type WeatherFetcher = () => Promise<WeatherState>;
 export type RoadDistanceFetcher = (
@@ -44,6 +61,9 @@ export interface AppContextValue {
   navigate: (path: AppView) => void;
   weather: WeatherState;
   roadDistanceFetcher?: RoadDistanceFetcher;
+  personDetectorLoader: PersonDetectorLoader;
+  mediaDevicesProvider?: MediaDevicesLike;
+  geolocationProvider?: GeolocationLike;
   commuterTab: CommuterTab;
   setCommuterTab: (tab: CommuterTab) => void;
   selectedStopId: string;
@@ -94,8 +114,13 @@ export interface AppProviderProps {
   initialWeather?: WeatherState;
   weatherFetcher?: WeatherFetcher;
   roadDistanceFetcher?: RoadDistanceFetcher;
+  personDetectorLoader?: PersonDetectorLoader;
+  mediaDevicesProvider?: MediaDevicesLike;
+  geolocationProvider?: GeolocationLike;
   disableReplayInterval?: boolean;
 }
+
+const defaultPersonDetectorLoader = createLazyCocoSsdLoader();
 
 export function AppProvider({
   children,
@@ -105,6 +130,9 @@ export function AppProvider({
   initialWeather,
   weatherFetcher,
   roadDistanceFetcher,
+  personDetectorLoader,
+  mediaDevicesProvider,
+  geolocationProvider,
   disableReplayInterval = false,
 }: AppProviderProps) {
   const ownsStoreRef = useRef(!injectedStore);
@@ -246,6 +274,13 @@ export function AppProvider({
       navigate,
       weather,
       roadDistanceFetcher,
+      personDetectorLoader: personDetectorLoader ?? defaultPersonDetectorLoader,
+      mediaDevicesProvider:
+        mediaDevicesProvider ??
+        (typeof navigator !== 'undefined' ? navigator.mediaDevices : undefined),
+      geolocationProvider:
+        geolocationProvider ??
+        (typeof navigator !== 'undefined' ? navigator.geolocation : undefined),
       commuterTab,
       setCommuterTab,
       selectedStopId,
@@ -280,6 +315,9 @@ export function AppProvider({
       navigate,
       weather,
       roadDistanceFetcher,
+      personDetectorLoader,
+      mediaDevicesProvider,
+      geolocationProvider,
       commuterTab,
       selectedStopId,
       directionFilter,
