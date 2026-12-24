@@ -12,6 +12,7 @@ import type {
   ChatRequestPayload,
   ChatResponsePayload,
 } from '../domain/assistantEngine';
+import type { ResolvedPlace } from '../domain/placeResolver';
 import type {
   AppView,
   CommuterTab,
@@ -91,6 +92,10 @@ export interface AppContextValue {
   setOriginId: (id: string) => void;
   destinationId: string;
   setDestinationId: (id: string) => void;
+  originPlaceOverride: ResolvedPlace | null;
+  destinationPlaceOverride: ResolvedPlace | null;
+  setDynamicOrigin: (place: ResolvedPlace | null) => void;
+  setDynamicDestination: (place: ResolvedPlace | null) => void;
   selectedBusId: string | null;
   setSelectedBusId: (busId: string | null) => void;
   highlightedCorridors: CorridorId[];
@@ -203,8 +208,26 @@ export function AppProvider({
   const [commuterTab, setCommuterTab] = useState<CommuterTab>('stop');
   const [selectedStopId, setSelectedStopId] = useState<string>('baloch-colony');
   const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('all');
-  const [originId, setOriginId] = useState<string>('naya-nazimabad');
-  const [destinationId, setDestinationId] = useState<string>('zaitoon-ashraf-it-park');
+  const [originId, setOriginIdState] = useState<string>('naya-nazimabad');
+  const [destinationId, setDestinationIdState] = useState<string>('zaitoon-ashraf-it-park');
+  const [originPlaceOverride, setOriginPlaceOverride] = useState<ResolvedPlace | null>(null);
+  const [destinationPlaceOverride, setDestinationPlaceOverride] = useState<ResolvedPlace | null>(null);
+  const setOriginId = useCallback((id: string) => {
+    setOriginPlaceOverride(null);
+    setOriginIdState(id);
+  }, []);
+  const setDestinationId = useCallback((id: string) => {
+    setDestinationPlaceOverride(null);
+    setDestinationIdState(id);
+  }, []);
+  const setDynamicOrigin = useCallback((place: ResolvedPlace | null) => {
+    setOriginPlaceOverride(place);
+    if (place) setOriginIdState(place.id);
+  }, []);
+  const setDynamicDestination = useCallback((place: ResolvedPlace | null) => {
+    setDestinationPlaceOverride(place);
+    if (place) setDestinationIdState(place.id);
+  }, []);
   const [selectedBusId, setSelectedBusId] = useState<string | null>('R2-04');
   const [highlightedCorridors, setHighlightedCorridors] = useState<CorridorId[]>([]);
   const [highlightedStops, setHighlightedStops] = useState<string[]>(['baloch-colony']);
@@ -223,7 +246,7 @@ export function AppProvider({
     meta.content = theme;
   }, [theme]);
 
-  // Subscribe to TelemetryStore & start persistent 4-bus fleet replay
+  // Subscribe to TelemetryStore & dispose owned store only when activeStore changes or unmounts
   useEffect(() => {
     const store = activeStore;
     setSyncMode(store.mode);
@@ -234,10 +257,20 @@ export function AppProvider({
       setNowMs(Date.now());
     });
 
+    return () => {
+      unsubscribe();
+      if (ownsStoreRef.current) {
+        store.dispose();
+      }
+    };
+  }, [activeStore]);
+
+  // Persistent 4-bus fleet replay & staleness clock (never disposes the store on route navigation)
+  useEffect(() => {
     const skipReplayForPairedSensor =
-      store.mode === 'firebase' && currentPath === '/sensor';
+      activeStore.mode === 'firebase' && currentPath === '/sensor';
     if (!disableReplayInterval && !skipReplayForPairedSensor) {
-      const replay = createFleetReplayEngine(store, { tickMs: 3000 });
+      const replay = createFleetReplayEngine(activeStore, { tickMs: 3000 });
       replayRef.current = replay;
       replay.start();
     }
@@ -247,13 +280,9 @@ export function AppProvider({
       : setInterval(() => setNowMs(Date.now()), 5000);
 
     return () => {
-      unsubscribe();
       if (stalenessClock) clearInterval(stalenessClock);
       replayRef.current?.stop();
       replayRef.current = null;
-      if (ownsStoreRef.current) {
-        store.dispose();
-      }
     };
   }, [activeStore, currentPath, disableReplayInterval]);
 
@@ -408,6 +437,10 @@ export function AppProvider({
       setOriginId,
       destinationId,
       setDestinationId,
+      originPlaceOverride,
+      destinationPlaceOverride,
+      setDynamicOrigin,
+      setDynamicDestination,
       selectedBusId,
       setSelectedBusId,
       highlightedCorridors,

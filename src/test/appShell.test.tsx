@@ -1,6 +1,7 @@
-import { render, screen } from '@testing-library/react';
+import { StrictMode } from 'react';
+import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../App';
 import { AppProvider } from '../state/AppProvider';
 import { createLocalTelemetryStore } from '../store/telemetryStore';
@@ -89,5 +90,69 @@ describe('BusBuddy App Shell & Live 4-Bus Corridor Map', () => {
     await user.click(screen.getByRole('button', { name: 'Commuter' }));
     expect(screen.getByTestId('offline-transit-canvas')).toBeInTheDocument();
     store.dispose();
+  });
+
+  it('keeps BroadcastChannel working across StrictMode remount, navigation, Reset Demo, and Relief Dispatch', async () => {
+    const user = userEvent.setup();
+    class StrictBroadcastChannel {
+      name: string;
+      closed = false;
+      onmessage: ((event: MessageEvent<unknown>) => void) | null = null;
+      constructor(name: string) {
+        this.name = name;
+      }
+      postMessage(_msg: unknown) {
+        if (this.closed) {
+          throw new DOMException('Channel is closed', 'InvalidStateError');
+        }
+      }
+      close() {
+        this.closed = true;
+      }
+    }
+
+    vi.stubGlobal('BroadcastChannel', StrictBroadcastChannel);
+    try {
+      window.history.pushState({}, '', '/');
+      render(
+        <StrictMode>
+          <AppProvider disableReplayInterval>
+            <AppShell />
+          </AppProvider>
+        </StrictMode>
+      );
+
+      // Navigate across all 4 routes
+      await user.click(screen.getByRole('button', { name: 'Edge Sensor' }));
+      expect(screen.getByTestId('sensor-view')).toBeInTheDocument();
+
+      // Pack R2-04 so Control Room shows an overcrowding alert with Dispatch Relief Bus
+      const rushBtn = screen.getByRole('button', { name: /\+15/i });
+      await user.click(rushBtn);
+      await user.click(rushBtn);
+      // Allow EdgeSensorView's 1s trailing telemetry burst to flush before unmounting /sensor
+      await new Promise((resolve) => setTimeout(resolve, 1150));
+
+      await user.click(screen.getByRole('button', { name: 'Control Room' }));
+      expect(screen.getByTestId('control-view')).toBeInTheDocument();
+
+      // Dispatch Relief Bus and Reset Demo must succeed without throwing Channel is closed
+      const dispatchBtn = await waitFor(
+        () => screen.getByRole('button', { name: /Dispatch Relief Bus/i }),
+        { timeout: 2500 }
+      );
+      await user.click(dispatchBtn);
+      expect(
+        screen.getByRole('button', { name: /Relief Dispatched/i })
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Reset Demo' }));
+      expect(screen.getByTestId('live-fleet-table')).not.toHaveTextContent('R2-RELIEF');
+
+      await user.click(screen.getByRole('button', { name: 'Judge Split' }));
+      expect(screen.getByTestId('demo-view')).toBeInTheDocument();
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });

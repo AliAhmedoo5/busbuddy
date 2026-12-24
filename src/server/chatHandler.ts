@@ -13,9 +13,9 @@ import {
 } from '../domain/assistantEngine';
 import { createInitialFleetPackets } from '../store/fleetReplay';
 
-export const GEMINI_MODEL = 'gemini-2.5-flash';
+export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_MAX_OUTPUT_TOKENS = 120;
-export const GEMINI_TIMEOUT_MS = 4000;
+export const GEMINI_TIMEOUT_MS = 6000;
 export const MAX_AUDIO_BASE64_LENGTH = 600_000;
 export const MAX_REQUEST_BODY_BYTES = 800_000;
 
@@ -83,6 +83,16 @@ function isValidLanguage(value: unknown): value is AssistantLanguage {
   return value === 'en' || value === 'ur-roman' || value === 'ur';
 }
 
+const PLACE_REF_SCHEMA = {
+  type: Type.OBJECT,
+  properties: {
+    name: { type: Type.STRING },
+    lat: { type: Type.NUMBER },
+    lng: { type: Type.NUMBER },
+  },
+  required: ['name', 'lat', 'lng'],
+};
+
 const RESPONSE_JSON_SCHEMA = {
   type: Type.OBJECT,
   properties: {
@@ -96,6 +106,9 @@ const RESPONSE_JSON_SCHEMA = {
         originId: { type: Type.STRING },
         destinationId: { type: Type.STRING },
         stopId: { type: Type.STRING },
+        originPlace: PLACE_REF_SCHEMA,
+        destinationPlace: PLACE_REF_SCHEMA,
+        locationPlace: PLACE_REF_SCHEMA,
         routeId: {
           type: Type.STRING,
           enum: ['GL', 'R1', 'R2', 'R3', 'R4', 'R9'],
@@ -203,6 +216,7 @@ export async function handleChatRequest(
   const instruction = [
     'Extract Karachi transit query intent and language as strict JSON only.',
     'Do NOT invent bus ETAs, occupancy, or fares.',
+    'If origin, destination, or location is not in STOPS/LANDMARKS, return its Karachi place name and approximate Karachi coordinates (lat, lng) in originPlace/destinationPlace/locationPlace so the server resolves the nearest bus stop.',
     'Language values: "en" (English), "ur-roman" (Roman Urdu), "ur" (Urdu script).',
     dictionary,
   ].join('\n');

@@ -84,7 +84,7 @@ describe('Gemini Voice & Text Dock (#09)', () => {
       expect(replyEl).toHaveTextContent('GL+R2: 45 min, Rs. 155');
       expect(countWords(replyEl.textContent ?? '')).toBeLessThanOrEqual(35);
       expect(screen.getByTestId('gemini-source-badge')).toHaveTextContent(
-        'Gemini 2.5 Flash'
+        'Gemini 3.5 Flash Lite'
       );
       expect(screen.getByRole('tab', { name: 'Plan Trip' })).toHaveAttribute(
         'aria-selected',

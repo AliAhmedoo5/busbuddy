@@ -15,6 +15,7 @@ import {
   type ChatRequestPayload,
   type ChatResponsePayload,
 } from '../domain/assistantEngine';
+import { buildDynamicPlace } from '../domain/placeResolver';
 import { useApp } from '../state/AppProvider';
 
 function pickSupportedAudioMime(): string {
@@ -60,6 +61,8 @@ export function GeminiVoiceDock() {
     setSelectedStopId,
     setOriginId,
     setDestinationId,
+    setDynamicOrigin,
+    setDynamicDestination,
     setHighlightedCorridors,
     setHighlightedStops,
   } = useApp();
@@ -145,9 +148,34 @@ export function GeminiVoiceDock() {
       setReplySource(res.source);
 
       const { action } = res;
-      if (action.mode === 'plan' && action.originId && action.destinationId) {
-        setOriginId(action.originId);
-        setDestinationId(action.destinationId);
+      if (action.mode === 'plan' && (action.originId || action.originPlace) && (action.destinationId || action.destinationPlace)) {
+        const dynOrigin = action.originPlace
+          ? buildDynamicPlace({
+              name: action.originPlace.name,
+              lat: action.originPlace.lat,
+              lng: action.originPlace.lng,
+            })
+          : null;
+        const dynDest = action.destinationPlace
+          ? buildDynamicPlace({
+              name: action.destinationPlace.name,
+              lat: action.destinationPlace.lat,
+              lng: action.destinationPlace.lng,
+            })
+          : null;
+
+        if (dynOrigin) {
+          setDynamicOrigin(dynOrigin);
+        } else if (action.originId) {
+          setOriginId(action.originId);
+        }
+
+        if (dynDest) {
+          setDynamicDestination(dynDest);
+        } else if (action.destinationId) {
+          setDestinationId(action.destinationId);
+        }
+
         setHighlightedCorridors([]);
         setHighlightedStops([]);
         setCommuterTab('plan');
@@ -170,6 +198,8 @@ export function GeminiVoiceDock() {
     [
       setCommuterTab,
       setDestinationId,
+      setDynamicDestination,
+      setDynamicOrigin,
       setHighlightedCorridors,
       setHighlightedStops,
       setOriginId,
@@ -222,7 +252,7 @@ export function GeminiVoiceDock() {
           response = await chatFetcher(payload);
         } else {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 5000);
+          const timer = setTimeout(() => controller.abort(), 7000);
           try {
             const res = await fetch('/api/chat', {
               method: 'POST',
@@ -390,7 +420,7 @@ export function GeminiVoiceDock() {
                     : 'var(--text-secondary)',
               }}
             >
-              {replySource === 'gemini' ? 'Gemini 2.5 Flash' : 'Instant Fallback'}
+              {replySource === 'gemini' ? 'Gemini 3.5 Flash Lite' : 'Instant Fallback'}
             </span>
           ) : null}
 

@@ -75,7 +75,7 @@ describe('assistantEngine deterministic parsing & telegraph limits', () => {
 });
 
 describe('/api/chat handler seam (#09)', () => {
-  it('makes a single gemini-2.5-flash round trip with maxOutputTokens=120 and computes deterministic <=35-word reply', async () => {
+  it('makes a single gemini-3.5-flash-lite round trip with maxOutputTokens=120 and computes deterministic <=35-word reply', async () => {
     const buses = createInitialFleetPackets(FIXED_NOW);
     const generateContent = vi.fn(async () => ({
       text: JSON.stringify({

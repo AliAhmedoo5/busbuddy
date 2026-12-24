@@ -138,7 +138,8 @@ export function createLocalTelemetryStore(
   }
 
   const channelFactory = options.createChannel ?? defaultCreateChannel;
-  const channel = channelFactory(options.channelName ?? 'busbuddy-local');
+  const channelName = options.channelName ?? 'busbuddy-local';
+  let channel: BroadcastChannelLike | null = null;
 
   const notify = () => {
     const snapshot: StoreSnapshot = {
@@ -150,14 +151,29 @@ export function createLocalTelemetryStore(
     }
   };
 
-  wireLocalChannel(
-    channel,
-    buses,
-    (next) => {
-      control = next;
-    },
-    notify
-  );
+  const ensureChannel = () => {
+    if (channel !== null) return;
+    channel = channelFactory(channelName);
+    wireLocalChannel(
+      channel,
+      buses,
+      (next) => {
+        control = next;
+      },
+      notify
+    );
+  };
+
+  const safePost = (msg: LocalStoreMessage) => {
+    if (!channel) return;
+    try {
+      channel.postMessage(msg);
+    } catch {
+      // Ignore postMessage on closed channel
+    }
+  };
+
+  ensureChannel();
 
   return {
     mode: 'local',
@@ -172,7 +188,7 @@ export function createLocalTelemetryStore(
     },
     publishBus(packet: TelemetryPacket) {
       buses.set(packet.busId, packet);
-      channel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+      safePost({ type: 'bus', packet });
       notify();
     },
     dispatchReliefBus(routeId: CorridorId, nowMs = Date.now()) {
@@ -186,8 +202,8 @@ export function createLocalTelemetryStore(
         reliefBuses: [...control.reliefBuses, reliefId],
       };
       buses.set(reliefId, packet);
-      channel?.postMessage({ type: 'control', control } satisfies LocalStoreMessage);
-      channel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+      safePost({ type: 'control', control });
+      safePost({ type: 'bus', packet });
       notify();
       return packet;
     },
@@ -201,14 +217,15 @@ export function createLocalTelemetryStore(
         resetEpoch: control.resetEpoch + 1,
         reliefBuses: [],
       };
-      channel?.postMessage({
+      safePost({
         type: 'reset',
         control,
         buses: initial,
-      } satisfies LocalStoreMessage);
+      });
       notify();
     },
     subscribe(listener: (snapshot: StoreSnapshot) => void) {
+      ensureChannel();
       listeners.add(listener);
       listener({
         buses: Array.from(buses.values()),
@@ -221,6 +238,7 @@ export function createLocalTelemetryStore(
     dispose() {
       listeners.clear();
       channel?.close();
+      channel = null;
     },
   };
 }
@@ -264,6 +282,15 @@ export function createFirestoreRoomTelemetryStore(
     }
   };
 
+  const safePostLocal = (msg: LocalStoreMessage) => {
+    if (!localChannel) return;
+    try {
+      localChannel.postMessage(msg);
+    } catch {
+      // Ignore postMessage on closed channel
+    }
+  };
+
   const store: TelemetryStore = {
     mode: 'firebase',
     roomId,
@@ -285,10 +312,10 @@ export function createFirestoreRoomTelemetryStore(
         };
         transport.writeBus(roomId, record).catch(() => {
           fallbackToLocal();
-          localChannel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+          safePostLocal({ type: 'bus', packet });
         });
       } else {
-        localChannel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+        safePostLocal({ type: 'bus', packet });
       }
       notify();
     },
@@ -308,23 +335,23 @@ export function createFirestoreRoomTelemetryStore(
       if (store.mode === 'firebase') {
         transport.writeControl(roomId, nextControl).catch(() => {
           fallbackToLocal();
-          localChannel?.postMessage({
+          safePostLocal({
             type: 'control',
             control: nextControl,
-          } satisfies LocalStoreMessage);
+          });
         });
         transport
           .writeBus(roomId, { ...packet, resetEpoch: nextControl.resetEpoch })
           .catch(() => {
             fallbackToLocal();
-            localChannel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+            safePostLocal({ type: 'bus', packet });
           });
       } else {
-        localChannel?.postMessage({
+        safePostLocal({
           type: 'control',
           control: nextControl,
-        } satisfies LocalStoreMessage);
-        localChannel?.postMessage({ type: 'bus', packet } satisfies LocalStoreMessage);
+        });
+        safePostLocal({ type: 'bus', packet });
       }
       notify();
       return packet;
@@ -354,22 +381,25 @@ export function createFirestoreRoomTelemetryStore(
           .resetRoom(roomId, nextControl, records, busIdsToDelete)
           .catch(() => {
             fallbackToLocal();
-            localChannel?.postMessage({
+            safePostLocal({
               type: 'reset',
               control: nextControl,
               buses: initial,
-            } satisfies LocalStoreMessage);
+            });
           });
       } else {
-        localChannel?.postMessage({
+        safePostLocal({
           type: 'reset',
           control: nextControl,
           buses: initial,
-        } satisfies LocalStoreMessage);
+        });
       }
       notify();
     },
     subscribe(listener: (snapshot: StoreSnapshot) => void) {
+      if (disposed) {
+        connectSubscriptions();
+      }
       listeners.add(listener);
       listener({
         buses: Array.from(buses.values()),
@@ -410,68 +440,89 @@ export function createFirestoreRoomTelemetryStore(
     notify();
   }
 
-  try {
-    unsubBuses = transport.subscribeBuses(
-      roomId,
-      (records) => {
-        if (disposed || store.mode !== 'firebase') return;
-        for (const rec of records) {
-          const recEpoch = typeof rec.resetEpoch === 'number' ? rec.resetEpoch : 0;
-          if (recEpoch < control.resetEpoch) {
-            continue;
-          }
-          if (
-            rec.busId.endsWith('-RELIEF') &&
-            !control.reliefBuses.includes(rec.busId)
-          ) {
-            // Allow relief buses arriving slightly before control doc sync
-            control = {
-              ...control,
-              reliefBuses: [...control.reliefBuses, rec.busId],
-            };
-          }
-          buses.set(rec.busId, stripResetEpoch(rec));
-        }
-        notify();
-      },
-      () => {
-        fallbackToLocal();
+  function connectSubscriptions() {
+    disposed = false;
+    if (store.mode === 'local') {
+      if (!localChannel) {
+        localChannel = channelFactory(channelName);
+        wireLocalChannel(
+          localChannel,
+          buses,
+          (next) => {
+            control = next;
+          },
+          notify
+        );
       }
-    );
+      return;
+    }
 
-    unsubControl = transport.subscribeControl(
-      roomId,
-      (remote) => {
-        if (disposed || store.mode !== 'firebase') return;
-        if (remote.resetEpoch > control.resetEpoch) {
-          control = {
-            resetEpoch: remote.resetEpoch,
-            reliefBuses: [...remote.reliefBuses],
-          };
-          pruneOrphanReliefBuses(control.reliefBuses);
-          notify();
-          return;
-        }
-        if (remote.resetEpoch === control.resetEpoch) {
-          const merged = Array.from(
-            new Set([...control.reliefBuses, ...remote.reliefBuses])
-          );
-          if (merged.length !== control.reliefBuses.length) {
-            control = {
-              resetEpoch: control.resetEpoch,
-              reliefBuses: merged,
-            };
-            notify();
+    if (unsubBuses || unsubControl) return;
+    try {
+      unsubBuses = transport.subscribeBuses(
+        roomId,
+        (records) => {
+          if (disposed || store.mode !== 'firebase') return;
+          for (const rec of records) {
+            const recEpoch = typeof rec.resetEpoch === 'number' ? rec.resetEpoch : 0;
+            if (recEpoch < control.resetEpoch) {
+              continue;
+            }
+            if (
+              rec.busId.endsWith('-RELIEF') &&
+              !control.reliefBuses.includes(rec.busId)
+            ) {
+              // Allow relief buses arriving slightly before control doc sync
+              control = {
+                ...control,
+                reliefBuses: [...control.reliefBuses, rec.busId],
+              };
+            }
+            buses.set(rec.busId, stripResetEpoch(rec));
           }
+          notify();
+        },
+        () => {
+          fallbackToLocal();
         }
-      },
-      () => {
-        fallbackToLocal();
-      }
-    );
-  } catch {
-    fallbackToLocal();
+      );
+
+      unsubControl = transport.subscribeControl(
+        roomId,
+        (remote) => {
+          if (disposed || store.mode !== 'firebase') return;
+          if (remote.resetEpoch > control.resetEpoch) {
+            control = {
+              resetEpoch: remote.resetEpoch,
+              reliefBuses: [...remote.reliefBuses],
+            };
+            pruneOrphanReliefBuses(control.reliefBuses);
+            notify();
+            return;
+          }
+          if (remote.resetEpoch === control.resetEpoch) {
+            const merged = Array.from(
+              new Set([...control.reliefBuses, ...remote.reliefBuses])
+            );
+            if (merged.length !== control.reliefBuses.length) {
+              control = {
+                resetEpoch: control.resetEpoch,
+                reliefBuses: merged,
+              };
+              notify();
+            }
+          }
+        },
+        () => {
+          fallbackToLocal();
+        }
+      );
+    } catch {
+      fallbackToLocal();
+    }
   }
+
+  connectSubscriptions();
 
   return store;
 }
