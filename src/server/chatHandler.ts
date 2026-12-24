@@ -17,6 +17,7 @@ export const GEMINI_MODEL = 'gemini-2.5-flash';
 export const GEMINI_MAX_OUTPUT_TOKENS = 120;
 export const GEMINI_TIMEOUT_MS = 4000;
 export const MAX_AUDIO_BASE64_LENGTH = 600_000;
+export const MAX_REQUEST_BODY_BYTES = 800_000;
 
 export interface GenAiClientLike {
   models: {
@@ -159,6 +160,8 @@ export async function handleChatRequest(
       !normalizedMime ||
       !payload.audio.base64 ||
       payload.audio.base64.length > MAX_AUDIO_BASE64_LENGTH ||
+      !Number.isFinite(durationSec) ||
+      durationSec < 0 ||
       durationSec > MAX_AUDIO_DURATION_SEC + 0.5
     ) {
       return runFallback({
@@ -280,7 +283,12 @@ async function readJsonBody(req: NodeLikeRequest): Promise<unknown> {
   if (typeof req[Symbol.asyncIterator] === 'function') {
     const chunks: string[] = [];
     const decoder = new TextDecoder();
+    let totalBytes = 0;
     for await (const chunk of req as AsyncIterable<string | Uint8Array>) {
+      totalBytes += typeof chunk === 'string' ? chunk.length : chunk.byteLength;
+      if (totalBytes > MAX_REQUEST_BODY_BYTES) {
+        throw new Error('Request body too large');
+      }
       chunks.push(typeof chunk === 'string' ? chunk : decoder.decode(chunk, { stream: true }));
     }
     const raw = chunks.join('').trim();

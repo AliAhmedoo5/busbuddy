@@ -82,6 +82,9 @@ export function GeminiVoiceDock() {
   const recordStartedAtRef = useRef<number>(0);
   const capTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const tickTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const submitPayloadRef = useRef<
+    (partial: Pick<ChatRequestPayload, 'text' | 'audio'>) => Promise<void>
+  >(async () => {});
 
   const clearRecordingTimers = useCallback(() => {
     if (capTimerRef.current) {
@@ -145,9 +148,12 @@ export function GeminiVoiceDock() {
       if (action.mode === 'plan' && action.originId && action.destinationId) {
         setOriginId(action.originId);
         setDestinationId(action.destinationId);
+        setHighlightedCorridors([]);
+        setHighlightedStops([]);
         setCommuterTab('plan');
       } else if (action.mode === 'bus-status' && action.routeId) {
         setHighlightedCorridors([action.routeId]);
+        setHighlightedStops(action.stopId ? [action.stopId] : []);
         if (action.stopId) {
           setSelectedStopId(action.stopId);
           setCommuterTab('stop');
@@ -215,15 +221,22 @@ export function GeminiVoiceDock() {
         if (chatFetcher) {
           response = await chatFetcher(payload);
         } else {
-          const res = await fetch('/api/chat', {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(payload),
-          });
-          if (!res.ok) {
-            throw new Error(`HTTP ${res.status}`);
+          const controller = new AbortController();
+          const timer = setTimeout(() => controller.abort(), 5000);
+          try {
+            const res = await fetch('/api/chat', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify(payload),
+              signal: controller.signal,
+            });
+            if (!res.ok) {
+              throw new Error(`HTTP ${res.status}`);
+            }
+            response = (await res.json()) as ChatResponsePayload;
+          } finally {
+            clearTimeout(timer);
           }
-          response = (await res.json()) as ChatResponsePayload;
         }
         applyAssistantAction(response);
       } catch {
@@ -234,6 +247,8 @@ export function GeminiVoiceDock() {
     },
     [applyAssistantAction, buses, chatFetcher, nowMs, runClientFallback, selectedStopId, weather]
   );
+
+  submitPayloadRef.current = submitPayload;
 
   const handleFormSubmit = (e: FormEvent) => {
     e.preventDefault();
@@ -306,7 +321,7 @@ export function GeminiVoiceDock() {
         chunksRef.current = [];
         void blobToBase64(blob)
           .then((base64) =>
-            submitPayload({
+            submitPayloadRef.current({
               audio: {
                 base64,
                 mimeType: resolvedMime,
@@ -366,9 +381,13 @@ export function GeminiVoiceDock() {
               data-testid="gemini-source-badge"
               style={{
                 borderColor:
-                  replySource === 'gemini' ? '#10B981' : 'var(--border-hairline)',
+                  replySource === 'gemini'
+                    ? 'var(--crowd-seats-free)'
+                    : 'var(--border-hairline)',
                 color:
-                  replySource === 'gemini' ? '#10B981' : 'var(--text-secondary)',
+                  replySource === 'gemini'
+                    ? 'var(--crowd-seats-free)'
+                    : 'var(--text-secondary)',
               }}
             >
               {replySource === 'gemini' ? 'Gemini 2.5 Flash' : 'Instant Fallback'}
@@ -403,7 +422,7 @@ export function GeminiVoiceDock() {
             backgroundColor: isRecording
               ? 'var(--crowd-packed)'
               : 'var(--fleet-green-line-badge)',
-            borderColor: isRecording ? '#EF4444' : 'var(--fleet-green-line)',
+            borderColor: isRecording ? 'var(--crowd-packed)' : 'var(--fleet-green-line)',
           }}
         >
           {isRecording ? (
@@ -440,7 +459,7 @@ export function GeminiVoiceDock() {
       {isRecording ? (
         <p
           className="font-mono-tabular text-[0.6875rem] font-semibold"
-          style={{ color: '#EF4444' }}
+          style={{ color: 'var(--crowd-packed)' }}
           aria-live="polite"
         >
           Recording {formatSec(recordingSec)} / 0:{MAX_AUDIO_DURATION_SEC} (auto-cap 12s)
@@ -448,7 +467,7 @@ export function GeminiVoiceDock() {
       ) : null}
 
       {micError ? (
-        <p role="alert" className="text-[0.6875rem] font-medium" style={{ color: '#EF4444' }}>
+        <p role="alert" className="text-[0.6875rem] font-medium" style={{ color: 'var(--crowd-packed)' }}>
           {micError}
         </p>
       ) : null}
