@@ -41,6 +41,7 @@ export interface TelemetryPublisher {
   publishNow(packet: TelemetryPacket, nowMs?: number): boolean;
   publishHeartbeat(packet: TelemetryPacket, nowMs?: number): boolean;
   flush(nowMs?: number): boolean;
+  clearPending(): void;
   getLastPacket(): TelemetryPacket | null;
   getLastByteSize(): number;
   getPublishedCount(): number;
@@ -112,6 +113,11 @@ export function createTelemetryPublisher(
     },
 
     flush,
+
+    clearPending() {
+      clearFlushTimer();
+      pendingPacket = null;
+    },
 
     getLastPacket() {
       return lastPacket;

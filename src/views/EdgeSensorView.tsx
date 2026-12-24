@@ -68,6 +68,16 @@ export interface EdgeSensorViewProps {
   initialBusId?: string;
 }
 
+function inferRouteFromBusId(busId: string | undefined): CorridorId | undefined {
+  if (!busId) return undefined;
+  const upper = busId.toUpperCase();
+  const prefix = upper.split('-')[0];
+  if (prefix && prefix in CORRIDORS) {
+    return prefix as CorridorId;
+  }
+  return undefined;
+}
+
 function readQueryDefaults(): {
   busId?: string;
   routeId?: CorridorId;
@@ -77,12 +87,14 @@ function readQueryDefaults(): {
   if (typeof window === 'undefined') return {};
   const params = new URLSearchParams(window.location.search);
   const rawRoute = params.get('route');
+  const busId = params.get('bus') ?? undefined;
   const routeId =
-    rawRoute && rawRoute in CORRIDORS ? (rawRoute as CorridorId) : undefined;
+    rawRoute && rawRoute in CORRIDORS
+      ? (rawRoute as CorridorId)
+      : inferRouteFromBusId(busId);
   const rawDir = params.get('dir');
   const direction =
     rawDir === 'outbound' || rawDir === 'inbound' ? rawDir : undefined;
-  const busId = params.get('bus') ?? undefined;
   const camParam = params.get('cam');
   const camMode: CameraInputMode | undefined =
     camParam === 'live' ? 'webcam' : undefined;
@@ -108,6 +120,8 @@ export function EdgeSensorView({
   const {
     store,
     control,
+    roomId,
+    syncMode,
     personDetectorLoader,
     mediaDevicesProvider,
     geolocationProvider,
@@ -317,10 +331,11 @@ export function EdgeSensorView({
     };
   }, [uploadedUrl]);
 
-  // Honor global Reset Demo from TopNavBar
+  // Honor global Reset Demo from TopNavBar or paired laptop room control
   useEffect(() => {
     if (control.resetEpoch === lastResetEpochRef.current) return;
     lastResetEpochRef.current = control.resetEpoch;
+    publisherRef.current.clearPending();
     const freshBus = store.getBus(busId);
     if (freshBus) {
       counterRef.current.syncFromBus(freshBus);
@@ -740,17 +755,33 @@ export function EdgeSensorView({
           </p>
         </div>
 
-        <span
-          className="font-mono-tabular inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold"
-          style={{
-            backgroundColor: 'var(--surface-card)',
-            borderColor: 'var(--crowd-seats-free)',
-            color: 'var(--crowd-seats-free)',
-          }}
-        >
-          <ShieldCheck className="size-3.5" aria-hidden="true" />
-          0 B Video Uploaded
-        </span>
+        <div className="flex flex-wrap items-center gap-2">
+          {roomId ? (
+            <span
+              className="font-mono-tabular inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold"
+              data-testid="sensor-room-badge"
+              style={{
+                backgroundColor: 'var(--surface-card)',
+                borderColor: syncMode === 'firebase' ? '#38BDF8' : '#F59E0B',
+                color: syncMode === 'firebase' ? '#38BDF8' : '#F59E0B',
+              }}
+            >
+              Room {roomId} • {syncMode === 'firebase' ? 'Firebase Sync' : 'Local BroadcastChannel'}
+            </span>
+          ) : null}
+
+          <span
+            className="font-mono-tabular inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold"
+            style={{
+              backgroundColor: 'var(--surface-card)',
+              borderColor: 'var(--crowd-seats-free)',
+              color: 'var(--crowd-seats-free)',
+            }}
+          >
+            <ShieldCheck className="size-3.5" aria-hidden="true" />
+            0 B Video Uploaded
+          </span>
+        </div>
       </div>
 
       {/* Bus Identity Selector Row */}

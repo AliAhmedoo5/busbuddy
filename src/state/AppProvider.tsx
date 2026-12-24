@@ -21,8 +21,15 @@ import type {
   ThemeMode,
   WeatherState,
 } from '../domain/types';
+import {
+  parseRoomIdFromSearch,
+  readFirebaseConfig,
+  sanitizeRoomId,
+  type FirebaseWebConfig,
+} from '../store/firebaseConfig';
+import type { RoomFirestoreTransport } from '../store/firestoreTransport';
 import { createFleetReplayEngine, type FleetReplayEngine } from '../store/fleetReplay';
-import { createLocalTelemetryStore } from '../store/telemetryStore';
+import { createTelemetryStore } from '../store/telemetryStore';
 import {
   createLazyCocoSsdLoader,
   type PersonDetectorLoader,
@@ -51,6 +58,11 @@ export interface AppContextValue {
   store: TelemetryStore;
   buses: TelemetryPacket[];
   control: ControlState;
+  roomId: string | null;
+  syncMode: 'local' | 'firebase';
+  isFirebaseReady: boolean;
+  joinPairingRoom: (roomCode: string) => void;
+  leavePairingRoom: () => void;
   theme: ThemeMode;
   setTheme: (theme: ThemeMode) => void;
   toggleTheme: () => void;
@@ -110,6 +122,9 @@ export interface AppProviderProps {
   children: ReactNode;
   store?: TelemetryStore;
   initialPath?: AppView;
+  initialRoomId?: string;
+  firebaseConfig?: FirebaseWebConfig | null;
+  firestoreTransport?: RoomFirestoreTransport;
   initialTheme?: ThemeMode;
   initialWeather?: WeatherState;
   weatherFetcher?: WeatherFetcher;
@@ -126,6 +141,9 @@ export function AppProvider({
   children,
   store: injectedStore,
   initialPath,
+  initialRoomId,
+  firebaseConfig,
+  firestoreTransport,
   initialTheme = 'dark',
   initialWeather,
   weatherFetcher,
@@ -135,18 +153,38 @@ export function AppProvider({
   geolocationProvider,
   disableReplayInterval = false,
 }: AppProviderProps) {
-  const ownsStoreRef = useRef(!injectedStore);
-  const storeRef = useRef<TelemetryStore>(
-    injectedStore ?? createLocalTelemetryStore()
+  const resolvedFirebaseConfig = useMemo(
+    () => (firebaseConfig !== undefined ? firebaseConfig : readFirebaseConfig()),
+    [firebaseConfig]
   );
+  const isFirebaseReady = Boolean(resolvedFirebaseConfig || firestoreTransport);
+
+  const [roomId, setRoomId] = useState<string | null>(() => {
+    if (injectedStore?.roomId) return sanitizeRoomId(injectedStore.roomId);
+    return sanitizeRoomId(initialRoomId) ?? parseRoomIdFromSearch();
+  });
+
+  const ownsStoreRef = useRef(!injectedStore);
+  const [activeStore, setActiveStore] = useState<TelemetryStore>(() => {
+    if (injectedStore) return injectedStore;
+    const startRoom = sanitizeRoomId(initialRoomId) ?? parseRoomIdFromSearch();
+    return createTelemetryStore({
+      roomId: startRoom,
+      firebaseConfig: resolvedFirebaseConfig,
+      firestoreTransport,
+    });
+  });
+  const storeRef = useRef<TelemetryStore>(activeStore);
+  storeRef.current = activeStore;
   const replayRef = useRef<FleetReplayEngine | null>(null);
 
   const [buses, setBuses] = useState<TelemetryPacket[]>(() =>
-    storeRef.current.getBuses()
+    activeStore.getBuses()
   );
   const [control, setControl] = useState<ControlState>(() =>
-    storeRef.current.getControlState()
+    activeStore.getControlState()
   );
+  const [syncMode, setSyncMode] = useState<'local' | 'firebase'>(activeStore.mode);
   const [theme, setThemeState] = useState<ThemeMode>(initialTheme);
   const [languageMode, setLanguageMode] = useState<LanguageMode>('en');
   const [currentPath, setCurrentPath] = useState<AppView>(() =>
@@ -180,14 +218,18 @@ export function AppProvider({
 
   // Subscribe to TelemetryStore & start persistent 4-bus fleet replay
   useEffect(() => {
-    const store = storeRef.current;
+    const store = activeStore;
+    setSyncMode(store.mode);
     const unsubscribe = store.subscribe((snapshot) => {
       setBuses(snapshot.buses);
       setControl(snapshot.control);
+      setSyncMode(store.mode);
       setNowMs(Date.now());
     });
 
-    if (!disableReplayInterval) {
+    const skipReplayForPairedSensor =
+      store.mode === 'firebase' && currentPath === '/sensor';
+    if (!disableReplayInterval && !skipReplayForPairedSensor) {
       const replay = createFleetReplayEngine(store, { tickMs: 3000 });
       replayRef.current = replay;
       replay.start();
@@ -196,11 +238,12 @@ export function AppProvider({
     return () => {
       unsubscribe();
       replayRef.current?.stop();
+      replayRef.current = null;
       if (ownsStoreRef.current) {
         store.dispose();
       }
     };
-  }, [disableReplayInterval]);
+  }, [activeStore, currentPath, disableReplayInterval]);
 
   // Optional weather hydration (injectable for deterministic tests)
   useEffect(() => {
@@ -229,10 +272,66 @@ export function AppProvider({
     return () => window.removeEventListener('popstate', onPopState);
   }, []);
 
-  const navigate = useCallback((path: AppView) => {
-    setCurrentPath(path);
-    if (typeof window !== 'undefined' && window.location.pathname !== path) {
-      window.history.pushState({}, '', path);
+  const navigate = useCallback(
+    (path: AppView) => {
+      setCurrentPath(path);
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        if (roomId) {
+          params.set('room', roomId);
+        }
+        const query = params.toString();
+        const nextUrl = query ? `${path}?${query}` : path;
+        if (`${window.location.pathname}${window.location.search}` !== nextUrl) {
+          window.history.pushState({}, '', nextUrl);
+        }
+      }
+    },
+    [roomId]
+  );
+
+  const joinPairingRoom = useCallback(
+    (roomCode: string) => {
+      const clean = sanitizeRoomId(roomCode);
+      if (!clean) return;
+      setRoomId(clean);
+
+      if (typeof window !== 'undefined') {
+        const params = new URLSearchParams(window.location.search);
+        params.set('room', clean);
+        window.history.replaceState(
+          {},
+          '',
+          `${window.location.pathname}?${params.toString()}`
+        );
+      }
+
+      if (ownsStoreRef.current) {
+        const nextStore = createTelemetryStore({
+          roomId: clean,
+          firebaseConfig: resolvedFirebaseConfig,
+          firestoreTransport,
+        });
+        setActiveStore(nextStore);
+      }
+    },
+    [firestoreTransport, resolvedFirebaseConfig]
+  );
+
+  const leavePairingRoom = useCallback(() => {
+    setRoomId(null);
+    if (typeof window !== 'undefined') {
+      const params = new URLSearchParams(window.location.search);
+      params.delete('room');
+      const query = params.toString();
+      window.history.replaceState(
+        {},
+        '',
+        query ? `${window.location.pathname}?${query}` : window.location.pathname
+      );
+    }
+    if (ownsStoreRef.current) {
+      setActiveStore(createTelemetryStore());
     }
   }, []);
 
@@ -261,9 +360,14 @@ export function AppProvider({
 
   const value = useMemo<AppContextValue>(
     () => ({
-      store: storeRef.current,
+      store: activeStore,
       buses,
       control,
+      roomId,
+      syncMode,
+      isFirebaseReady,
+      joinPairingRoom,
+      leavePairingRoom,
       theme,
       setTheme,
       toggleTheme,
@@ -304,8 +408,14 @@ export function AppProvider({
       nowMs,
     }),
     [
+      activeStore,
       buses,
       control,
+      roomId,
+      syncMode,
+      isFirebaseReady,
+      joinPairingRoom,
+      leavePairingRoom,
       theme,
       setTheme,
       toggleTheme,

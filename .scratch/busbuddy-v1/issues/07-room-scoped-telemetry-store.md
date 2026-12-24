@@ -10,10 +10,10 @@
 
 **Context7 APIs:** firebase
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Unified `TelemetryStore` adapter interface supports local mode (`BroadcastChannel("busbuddy-local")` + root client store) by default so solo sessions never collide and side-by-side laptop tabs stay synced with zero cloud writes
-- [ ] When `?room=CODE` is active and Firebase environment variables are configured, adapter switches to room-scoped Firestore documents at `rooms/{roomId}/buses/{busId}` and `rooms/{roomId}/control/state` (`{ resetEpoch, reliefBuses[] }`)
-- [ ] Laptop `Reset Demo` increments `resetEpoch` and `Dispatch Relief Bus` updates `reliefBuses[]`, propagating cleanly to paired `/sensor` phones without being overwritten by the phone's next 3-second **Telemetry Packet**
-- [ ] Missing Firebase environment variables or offline Firestore errors fall back seamlessly to the local `BroadcastChannel` adapter with zero broken screens
-- [ ] Injected-transport seam tests verify room isolation, bidirectional control-state propagation, and keyless local fallback
+- [x] Unified `TelemetryStore` adapter interface supports local mode (`BroadcastChannel("busbuddy-local")` + root client store) by default so solo sessions never collide and side-by-side laptop tabs stay synced with zero cloud writes
+- [x] When `?room=CODE` is active and Firebase environment variables are configured, adapter switches to room-scoped Firestore documents at `rooms/{roomId}/buses/{busId}` and `rooms/{roomId}/control/state` (`{ resetEpoch, reliefBuses[] }`)
+- [x] Laptop `Reset Demo` increments `resetEpoch` and `Dispatch Relief Bus` updates `reliefBuses[]`, propagating cleanly to paired `/sensor` phones without being overwritten by the phone's next 3-second **Telemetry Packet**
+- [x] Missing Firebase environment variables or offline Firestore errors fall back seamlessly to the local `BroadcastChannel` adapter with zero broken screens
+- [x] Injected-transport seam tests verify room isolation, bidirectional control-state propagation, and keyless local fallback
