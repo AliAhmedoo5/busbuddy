@@ -652,4 +652,168 @@ describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
     window.history.replaceState({}, '', '/');
     store.dispose();
   });
+
+  it('retries AbortError during video.play() once and shows Tap to Start Bus Cam if playback still fails', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    const abortErr = new Error('The play() request was interrupted by a new load request.');
+    abortErr.name = 'AbortError';
+    const playSpy = vi
+      .spyOn(HTMLMediaElement.prototype, 'play')
+      .mockRejectedValueOnce(abortErr)
+      .mockRejectedValueOnce(abortErr);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    const tapBtn = await screen.findByTestId('tap-start-camera-btn');
+    expect(tapBtn).toHaveTextContent('Tap to Start Bus Cam');
+    expect(playSpy).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole('button', { name: /Switch Lens/i })).toBeInTheDocument();
+
+    playSpy.mockRestore();
+    store.dispose();
+  });
+
+  it('does not stop or reopen the active camera stream when clicking Retry AI', async () => {
+    const user = userEvent.setup();
+    const { stream, stop } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    const loader = vi
+      .fn<PersonDetectorLoader>()
+      .mockRejectedValueOnce(new Error('Model network error'))
+      .mockResolvedValueOnce({ detect: vi.fn().mockResolvedValue([]) });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+    await screen.findByRole('alert');
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Retry AI' }));
+    await waitFor(() => {
+      expect(loader).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('camera-ai-status')).toHaveTextContent('AI COUNTING');
+    });
+    expect(getUserMedia).toHaveBeenCalledTimes(1);
+    expect(stop).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('sets muted, playsinline, and webkit-playsinline attributes on <video> and pointer-events-none on <canvas>', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(() => {
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+
+    const video = screen.getByTestId('sensor-webcam-video') as HTMLVideoElement;
+    expect(video.muted).toBe(true);
+    expect(video.defaultMuted).toBe(true);
+    expect(video.playsInline).toBe(true);
+    expect(video.hasAttribute('muted')).toBe(true);
+    expect(video.hasAttribute('playsinline')).toBe(true);
+    expect(video.hasAttribute('webkit-playsinline')).toBe(true);
+
+    const viewfinder = screen.getByTestId('sensor-viewfinder');
+    const canvas = viewfinder.querySelector('canvas');
+    expect(canvas).not.toBeNull();
+    expect(canvas!.className).toContain('pointer-events-none');
+    store.dispose();
+  });
+
+  it('falls back to { video: true, audio: false } on non-permission constraint TypeError', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const constraintErr = new TypeError('Unsupported constraint');
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(constraintErr)
+      .mockRejectedValueOnce(constraintErr)
+      .mockResolvedValueOnce(stream);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(() => {
+      expect(getUserMedia).toHaveBeenCalledTimes(3);
+      expect(getUserMedia).toHaveBeenLastCalledWith({ video: true, audio: false });
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+    store.dispose();
+  });
 });

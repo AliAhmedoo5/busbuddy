@@ -50,6 +50,13 @@ import type {
   TelemetryPacket,
 } from '../domain/types';
 import {
+  acquireCameraStream,
+  attachAndPlayCameraStream,
+  formatCameraError,
+  hasActiveVideoTrack,
+  prepareVideoElementForLiveStream,
+} from '../services/cameraStream';
+import {
   HUD_RENDER_INTERVAL_MS,
   INFERENCE_INTERVAL_MS,
   runSingleFrameInference,
@@ -63,7 +70,7 @@ import {
   type CameraStreamState,
   type DetectorStatus,
 } from '../components/SensorCctvHud';
-import { useApp, type MediaDevicesLike } from '../state/AppProvider';
+import { useApp } from '../state/AppProvider';
 
 export interface EdgeSensorViewProps {
   embedded?: boolean;
@@ -103,69 +110,6 @@ function readQueryDefaults(): {
   const camMode: CameraInputMode | undefined =
     camParam?.toLowerCase() === 'live' ? 'webcam' : undefined;
   return { busId, routeId, direction, camMode };
-}
-
-function getErrorName(err: unknown): string {
-  if (err && typeof err === 'object' && 'name' in err && typeof err.name === 'string') {
-    return err.name;
-  }
-  return '';
-}
-
-function formatCameraError(err: unknown): string {
-  const name = getErrorName(err);
-  const rawMsg = err instanceof Error && err.message ? err.message : '';
-
-  if (name === 'NotAllowedError' || name === 'PermissionDeniedError') {
-    return `${rawMsg || 'Camera permission denied.'} Allow camera access in browser settings, then tap Retry Camera.`;
-  }
-  if (name === 'NotReadableError' || name === 'AbortError') {
-    return `${rawMsg || 'Camera is busy or still closing from the QR scanner.'} Tap Retry Camera to reopen.`;
-  }
-  if (name === 'NotFoundError' || name === 'DevicesNotFoundError') {
-    return `${rawMsg || 'No camera found on this device.'} Switch to Simulated Doorway or use Stage Overrides.`;
-  }
-  return `${rawMsg || 'Camera could not be started.'} Switch back to Simulated Doorway or use Stage Overrides.`;
-}
-
-function waitMs(ms: number): Promise<void> {
-  return new Promise((resolve) => setTimeout(resolve, ms));
-}
-
-async function acquireCameraStream(
-  provider: MediaDevicesLike,
-  facingMode: 'environment' | 'user'
-): Promise<MediaStream> {
-  const primary: MediaStreamConstraints = {
-    video: {
-      facingMode,
-      width: { ideal: 640 },
-      height: { ideal: 360 },
-    },
-    audio: false,
-  };
-
-  try {
-    return await provider.getUserMedia(primary);
-  } catch (err) {
-    const name = getErrorName(err);
-    if (name === 'NotReadableError' || name === 'AbortError') {
-      await waitMs(450);
-      return await provider.getUserMedia(primary);
-    }
-    if (name === 'OverconstrainedError' || name === 'NotFoundError') {
-      try {
-        return await provider.getUserMedia({ video: { facingMode }, audio: false });
-      } catch (fallbackErr) {
-        const fallbackName = getErrorName(fallbackErr);
-        if (fallbackName === 'OverconstrainedError' || fallbackName === 'NotFoundError') {
-          return await provider.getUserMedia({ video: true, audio: false });
-        }
-        throw fallbackErr;
-      }
-    }
-    throw err;
-  }
 }
 
 function defaultBusIdForRoute(routeId: CorridorId): string {
@@ -247,6 +191,7 @@ export function EdgeSensorView({
   const uploadedImageRef = useRef<HTMLImageElement | null>(null);
   const detectorRef = useRef<PersonDetector | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const pendingCameraReleaseRef = useRef<Promise<void>>(Promise.resolve());
   const wakeLockRef = useRef<{ release: () => Promise<void> } | null>(null);
   const prevGpsRef = useRef<GpsReading | null>(null);
   const lastPinnedPosRef = useRef<{ lat: number; lng: number }>({
@@ -475,7 +420,7 @@ export function EdgeSensorView({
     if (sent) setLastPublishedAt(now);
   }, [embedded, roomId, store, cameraState]);
 
-  // My Webcam mode: start camera stream immediately & load COCO-SSD in parallel
+  // My Webcam mode — Effect 1: Camera Stream Lifecycle (decoupled from COCO-SSD retries)
   useEffect(() => {
     if (cameraMode !== 'webcam') {
       stopWebcamStream();
@@ -484,14 +429,49 @@ export function EdgeSensorView({
     }
 
     let cancelled = false;
-    let inferTimer: ReturnType<typeof setInterval> | null = null;
-    let inFlight = false;
+    let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+    let attachedVideoEl: HTMLVideoElement | null = null;
+    let activeStream: MediaStream | null = null;
 
     setCameraError(null);
-    setDetections([]);
     setCameraState('requesting');
 
+    const clearWatchdog = () => {
+      if (watchdogTimer) {
+        clearTimeout(watchdogTimer);
+        watchdogTimer = null;
+      }
+    };
+
+    const handleVideoReady = () => {
+      if (cancelled || !attachedVideoEl || attachedVideoEl.srcObject !== activeStream) return;
+      if (attachedVideoEl.readyState >= 2 && attachedVideoEl.videoWidth > 0 && !attachedVideoEl.paused) {
+        clearWatchdog();
+      }
+      if (attachedVideoEl.paused) {
+        attachedVideoEl
+          .play?.()
+          .then(() => {
+            if (!cancelled) setCameraState('live');
+          })
+          .catch(() => {
+            if (!cancelled) setCameraState('needs-gesture');
+          });
+      }
+    };
+
+    const handleFramePlaying = () => {
+      clearWatchdog();
+    };
+
     const startCameraStream = async () => {
+      try {
+        await pendingCameraReleaseRef.current;
+      } catch {
+        // Ignore prior release errors
+      }
+      if (cancelled) return;
+
       if (!mediaDevicesProvider || typeof mediaDevicesProvider.getUserMedia !== 'function') {
         if (!cancelled) {
           const isInsecure =
@@ -509,12 +489,16 @@ export function EdgeSensorView({
       try {
         const stream = await acquireCameraStream(mediaDevicesProvider, facingMode);
         if (cancelled) {
-          if (stream && typeof stream.getTracks === 'function') {
-            stream.getTracks().forEach((t) => t.stop());
-          }
+          const releasePromise = (async () => {
+            if (stream && typeof stream.getTracks === 'function') {
+              stream.getTracks().forEach((t) => t.stop());
+            }
+          })();
+          pendingCameraReleaseRef.current = releasePromise;
           return;
         }
 
+        activeStream = stream;
         if (stream && typeof stream.getTracks === 'function') {
           streamRef.current = stream;
           for (const track of stream.getTracks()) {
@@ -528,27 +512,55 @@ export function EdgeSensorView({
                 }
               };
             }
+            if ('onunmute' in track) {
+              track.onunmute = () => {
+                if (
+                  !cancelled &&
+                  videoRef.current &&
+                  videoRef.current.srcObject === stream &&
+                  videoRef.current.paused
+                ) {
+                  videoRef.current
+                    .play?.()
+                    .then(() => {
+                      if (!cancelled) setCameraState('live');
+                    })
+                    .catch(() => {
+                      if (!cancelled) setCameraState('needs-gesture');
+                    });
+                }
+              };
+            }
           }
         }
 
         const videoEl = videoRef.current;
         if (videoEl) {
-          if (stream) {
-            videoEl.srcObject = stream;
-          }
-          try {
-            const playResult = videoEl.play?.();
-            if (playResult && typeof playResult.then === 'function') {
-              await playResult;
-            }
-            if (!cancelled) setCameraState('live');
-          } catch (playErr) {
-            if (!cancelled) {
-              if (getErrorName(playErr) === 'NotAllowedError') {
-                setCameraState('needs-gesture');
-              } else {
-                setCameraState('live');
-              }
+          attachedVideoEl = videoEl;
+          videoEl.addEventListener('loadedmetadata', handleVideoReady);
+          videoEl.addEventListener('canplay', handleVideoReady);
+          videoEl.addEventListener('playing', handleFramePlaying);
+          videoEl.addEventListener('loadeddata', handleFramePlaying);
+
+          const nextState = await attachAndPlayCameraStream(videoEl, stream);
+          if (!cancelled) {
+            setCameraState(nextState);
+            if (
+              nextState === 'live' &&
+              typeof MediaStream !== 'undefined' &&
+              stream instanceof MediaStream
+            ) {
+              watchdogTimer = setTimeout(() => {
+                if (cancelled) return;
+                const el = videoRef.current;
+                if (
+                  el &&
+                  el.srcObject === stream &&
+                  (el.paused || el.readyState < 2 || el.videoWidth === 0)
+                ) {
+                  setCameraState('needs-gesture');
+                }
+              }, 3500);
             }
           }
         } else if (!cancelled) {
@@ -561,6 +573,39 @@ export function EdgeSensorView({
         }
       }
     };
+
+    void startCameraStream();
+
+    return () => {
+      cancelled = true;
+      clearWatchdog();
+      if (attachedVideoEl) {
+        attachedVideoEl.removeEventListener('loadedmetadata', handleVideoReady);
+        attachedVideoEl.removeEventListener('canplay', handleVideoReady);
+        attachedVideoEl.removeEventListener('playing', handleFramePlaying);
+        attachedVideoEl.removeEventListener('loadeddata', handleFramePlaying);
+      }
+      stopWebcamStream();
+    };
+  }, [
+    cameraMode,
+    cameraRetryNonce,
+    facingMode,
+    mediaDevicesProvider,
+    stopWebcamStream,
+  ]);
+
+  // My Webcam mode — Effect 2: On-Device COCO-SSD Detector Loop (independent from stream)
+  useEffect(() => {
+    if (cameraMode !== 'webcam') {
+      return;
+    }
+
+    let cancelled = false;
+    let inferTimer: ReturnType<typeof setInterval> | null = null;
+    let inFlight = false;
+
+    setDetections([]);
 
     const startDetectorLoop = async () => {
       try {
@@ -599,23 +644,17 @@ export function EdgeSensorView({
       }
     };
 
-    void startCameraStream();
     void startDetectorLoop();
 
     return () => {
       cancelled = true;
       if (inferTimer) clearInterval(inferTimer);
-      stopWebcamStream();
     };
   }, [
     cameraMode,
-    cameraRetryNonce,
     ensureDetectorLoaded,
-    facingMode,
     ingestDetections,
-    mediaDevicesProvider,
     modelRetryNonce,
-    stopWebcamStream,
   ]);
 
   // Keep mobile screen awake while live camera is running and recover on visibility return
@@ -947,7 +986,12 @@ export function EdgeSensorView({
 
   const handleTapStartCamera = () => {
     const videoEl = videoRef.current;
-    if (videoEl?.srcObject) {
+    const activeStream = streamRef.current;
+    if (videoEl && hasActiveVideoTrack(activeStream)) {
+      prepareVideoElementForLiveStream(videoEl);
+      if (videoEl.srcObject !== activeStream) {
+        videoEl.srcObject = activeStream;
+      }
       const playResult = videoEl.play?.();
       if (playResult && typeof playResult.then === 'function') {
         playResult

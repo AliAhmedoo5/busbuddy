@@ -196,7 +196,7 @@ export function SensorCctvHud({
 
       {/* 16:9 CCTV Viewfinder framed by #FACC15 grab-bar accent */}
       <div
-        className="relative w-full overflow-hidden rounded-lg"
+        className="relative aspect-video min-h-[180px] w-full overflow-hidden rounded-lg"
         style={{
           aspectRatio: '16 / 9',
           border: '2px solid var(--grab-bar-yellow)',
@@ -210,9 +210,12 @@ export function SensorCctvHud({
             playsInline
             muted
             autoPlay
-            className={`absolute inset-0 h-full w-full object-cover ${
+            className={`absolute inset-0 z-0 h-full w-full object-cover ${
               mirrorPreview ? 'scale-x-[-1]' : ''
             }`}
+            style={{
+              transform: mirrorPreview ? 'scaleX(-1) translateZ(0)' : 'translateZ(0)',
+            }}
             data-testid="sensor-webcam-video"
           />
         )}
@@ -225,7 +228,7 @@ export function SensorCctvHud({
             muted
             autoPlay
             loop
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 z-0 h-full w-full object-cover"
             data-testid="sensor-uploaded-video"
           />
         )}
@@ -236,7 +239,7 @@ export function SensorCctvHud({
             src={uploadedImageUrl}
             onLoad={onUploadedImageLoad}
             alt="Uploaded doorway frame for local counting"
-            className="absolute inset-0 h-full w-full object-cover"
+            className="absolute inset-0 z-0 h-full w-full object-cover"
             data-testid="sensor-uploaded-image"
           />
         )}
@@ -245,14 +248,14 @@ export function SensorCctvHud({
           ref={canvasRef}
           width={640}
           height={360}
-          className="absolute inset-0 h-full w-full"
+          className="pointer-events-none absolute inset-0 z-10 h-full w-full"
           aria-hidden="true"
         />
 
         {/* 12% dead-zone band overlay */}
         {orientation === 'horizontal' ? (
           <div
-            className="pointer-events-none absolute inset-x-0"
+            className="pointer-events-none absolute inset-x-0 z-20"
             style={{
               top: '44%',
               height: '12%',
@@ -263,7 +266,7 @@ export function SensorCctvHud({
           />
         ) : (
           <div
-            className="pointer-events-none absolute inset-y-0"
+            className="pointer-events-none absolute inset-y-0 z-20"
             style={{
               left: '44%',
               width: '12%',
@@ -277,7 +280,7 @@ export function SensorCctvHud({
         {/* Electric-blue tripwire line */}
         {orientation === 'horizontal' ? (
           <div
-            className="pointer-events-none absolute inset-x-0"
+            className="pointer-events-none absolute inset-x-0 z-20"
             style={{
               top: '50%',
               height: '2px',
@@ -289,7 +292,7 @@ export function SensorCctvHud({
           />
         ) : (
           <div
-            className="pointer-events-none absolute inset-y-0"
+            className="pointer-events-none absolute inset-y-0 z-20"
             style={{
               left: '50%',
               width: '2px',
@@ -305,7 +308,7 @@ export function SensorCctvHud({
         {orientation === 'horizontal' ? (
           <>
             <span
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
+              className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
               style={{
                 top: inIsFirstSide ? 'calc(50% - 2.1rem)' : 'calc(50% + 0.65rem)',
                 backgroundColor: '#10B981',
@@ -316,7 +319,7 @@ export function SensorCctvHud({
               {inBadgeText}
             </span>
             <span
-              className="pointer-events-none absolute left-1/2 -translate-x-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
+              className="pointer-events-none absolute left-1/2 z-20 -translate-x-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
               style={{
                 top: inIsFirstSide ? 'calc(50% + 0.65rem)' : 'calc(50% - 2.1rem)',
                 backgroundColor: '#EF4444',
@@ -330,7 +333,7 @@ export function SensorCctvHud({
         ) : (
           <>
             <span
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
+              className="pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
               style={{
                 left: inIsFirstSide ? 'calc(50% - 4.5rem)' : 'calc(50% + 0.75rem)',
                 backgroundColor: '#10B981',
@@ -341,7 +344,7 @@ export function SensorCctvHud({
               {inBadgeText}
             </span>
             <span
-              className="pointer-events-none absolute top-1/2 -translate-y-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
+              className="pointer-events-none absolute top-1/2 z-20 -translate-y-1/2 rounded-full px-2.5 py-0.5 font-mono-tabular text-xs font-bold"
               style={{
                 left: inIsFirstSide ? 'calc(50% + 0.75rem)' : 'calc(50% - 4.5rem)',
                 backgroundColor: '#EF4444',
@@ -355,7 +358,7 @@ export function SensorCctvHud({
         )}
 
         {/* Top HUD readout row (flex-wrap prevents mobile collision) */}
-        <div className="pointer-events-none absolute inset-x-2 top-2 flex flex-wrap items-start justify-between gap-1">
+        <div className="pointer-events-none absolute inset-x-2 top-2 z-20 flex flex-wrap items-start justify-between gap-1">
           <div
             className="font-mono-tabular rounded border px-2 py-1 text-[0.6875rem] font-semibold leading-tight text-slate-100 sm:text-xs"
             style={{
@@ -382,7 +385,7 @@ export function SensorCctvHud({
         {/* Center webcam status / gesture-start overlays */}
         {cameraMode === 'webcam' && cameraState === 'requesting' && (
           <div
-            className="pointer-events-none absolute inset-0 flex items-center justify-center"
+            className="pointer-events-none absolute inset-0 z-20 flex items-center justify-center"
             data-testid="camera-starting-overlay"
           >
             <span
@@ -398,7 +401,7 @@ export function SensorCctvHud({
         )}
 
         {cameraMode === 'webcam' && cameraState === 'needs-gesture' && (
-          <div className="absolute inset-0 flex items-center justify-center bg-black/55">
+          <div className="absolute inset-0 z-20 flex flex-wrap items-center justify-center gap-2 bg-black/55 px-3">
             <button
               type="button"
               onClick={onTapStartCamera}
@@ -413,12 +416,26 @@ export function SensorCctvHud({
               <Play className="size-4" aria-hidden="true" />
               Tap to Start Bus Cam
             </button>
+            {onSwitchCamera && (
+              <button
+                type="button"
+                onClick={onSwitchCamera}
+                className="touch-target inline-flex items-center gap-1.5 rounded-xl border px-3 py-2.5 text-xs font-bold text-slate-100 shadow-lg"
+                style={{
+                  backgroundColor: 'rgba(10, 13, 16, 0.92)',
+                  borderColor: '#475569',
+                }}
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Switch Lens
+              </button>
+            )}
           </div>
         )}
 
         {isIndoorSafeguardActive && (
           <div
-            className="font-mono-tabular absolute bottom-2 left-2 rounded border px-2 py-0.5 text-[0.6875rem] font-bold"
+            className="font-mono-tabular absolute bottom-2 left-2 z-20 rounded border px-2 py-0.5 text-[0.6875rem] font-bold"
             style={{
               backgroundColor: 'rgba(245, 158, 11, 0.2)',
               borderColor: '#F59E0B',
@@ -431,7 +448,7 @@ export function SensorCctvHud({
 
         {/* Bottom-right live camera AI badge & quick lens flip */}
         {cameraMode === 'webcam' && cameraState === 'live' && (
-          <div className="absolute bottom-2 right-2 flex items-center gap-1.5">
+          <div className="absolute bottom-2 right-2 z-20 flex items-center gap-1.5">
             <span
               className="font-mono-tabular rounded border px-2 py-0.5 text-[0.6875rem] font-bold"
               data-testid="camera-ai-status"
