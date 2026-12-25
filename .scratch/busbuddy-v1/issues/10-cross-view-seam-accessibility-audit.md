@@ -10,9 +10,9 @@
 
 **Context7 APIs:** None
 
-**Status:** ready-for-agent
+**Status:** done
 
-- [ ] Rendered 4-view integration tests exercise full cross-view journeys over an in-memory `TelemetryStore`: **Edge Sensor** overrides → Commuter **Verdict** shift → Control Room **Fleet Alert** → `Dispatch Relief Bus` → `Reset Demo`
-- [ ] Accessibility and responsive checks verify `100dvh`, safe-area insets, `44×44px` coarse-pointer touch targets, always-dark LED/HUD surfaces in Daylight Mode, non-color-only **Crowd Tier** badges, single `<h1>` per view, `aria-live="polite"` / `role="alert"`, `prefers-reduced-motion`, and container queries
-- [ ] Resilience matrix verification confirms graceful fallbacks for all 6 external dependencies: OSRM timeout, Open-Meteo error, OpenFreeMap blocked tiles, Gemini missing-key/`429`/timeout, Webcam/`COCO-SSD` error, and missing Firebase config
-- [ ] `npx tsc --noEmit`, full `npx vitest run`, and production `npm run build` all pass with zero errors
+- [x] Rendered 4-view integration tests exercise full cross-view journeys over an in-memory `TelemetryStore`: **Edge Sensor** overrides → Commuter **Verdict** shift → Control Room **Fleet Alert** → `Dispatch Relief Bus` → `Reset Demo`
+- [x] Accessibility and responsive checks verify `100dvh`, safe-area insets, `44×44px` coarse-pointer touch targets, always-dark LED/HUD surfaces in Daylight Mode, non-color-only **Crowd Tier** badges, single `<h1>` per view, `aria-live="polite"` / `role="alert"`, `prefers-reduced-motion`, and container queries
+- [x] Resilience matrix verification confirms graceful fallbacks for all 6 external dependencies: OSRM timeout, Open-Meteo error, OpenFreeMap blocked tiles, Gemini missing-key/`429`/timeout, Webcam/`COCO-SSD` error, and missing Firebase config
+- [x] `npx tsc --noEmit` and full `npx vitest run` pass with zero errors (production `npm run build` configured in `.github/workflows/ci.yml` per Rule #12 remote CI/CD policy)

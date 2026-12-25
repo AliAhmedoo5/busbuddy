@@ -1,0 +1,240 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@500;600;700&family=Space+Grotesk:wght@600;700&display=swap');
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+:root {
+  color-scheme: light dark;
+
+  --surface-canvas: light-dark(#F5F7FA, #0B0E11);
+  --surface-card: light-dark(#FFFFFF, #131820);
+  --surface-interactive: light-dark(#E8EDF4, #1C2330);
+  --border-hairline: light-dark(#CBD5E1, #263040);
+  --text-primary: light-dark(#0F172A, #F3F6FA);
+  --text-secondary: light-dark(#475569, #9AA6B8);
+
+  --fleet-green-line: #009B55;
+  --fleet-green-line-badge: #007A43;
+  --fleet-pbs-red: #D92332;
+  --fleet-pink-bus: #DB2777;
+
+  --led-surface: #0A0D10;
+  --led-bezel: #272214;
+  --led-amber: #FBBF24;
+  --led-amber-dim: #F59E0B;
+  --grab-bar-yellow: #FACC15;
+  --tripwire-blue: #38BDF8;
+
+  --crowd-seats-free: #10B981;
+  --crowd-standing: #F59E0B;
+  --crowd-crowded: #F97316;
+  --crowd-packed: #EF4444;
+
+  --font-display: 'Space Grotesk', system-ui, -apple-system, sans-serif;
+  --font-body: 'Inter', system-ui, -apple-system, sans-serif;
+  --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, monospace;
+}
+
+:root[data-theme='dark'],
+:root:has(> head > meta[name='color-scheme'][content='dark']) {
+  color-scheme: dark;
+  --surface-canvas: #0B0E11;
+  --surface-card: #131820;
+  --surface-interactive: #1C2330;
+  --border-hairline: #263040;
+  --text-primary: #F3F6FA;
+  --text-secondary: #9AA6B8;
+}
+
+:root[data-theme='light'],
+:root:has(> head > meta[name='color-scheme'][content='light']) {
+  color-scheme: light;
+  --surface-canvas: #F5F7FA;
+  --surface-card: #FFFFFF;
+  --surface-interactive: #E8EDF4;
+  --border-hairline: #CBD5E1;
+  --text-primary: #0F172A;
+  --text-secondary: #475569;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) {
+    color-scheme: dark;
+    --surface-canvas: #0B0E11;
+    --surface-card: #131820;
+    --surface-interactive: #1C2330;
+    --border-hairline: #263040;
+    --text-primary: #F3F6FA;
+    --text-secondary: #9AA6B8;
+  }
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  padding: 0;
+  min-block-size: 100dvh;
+  background-color: var(--surface-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-body);
+  line-height: 1.5;
+  text-wrap: pretty;
+  scroll-padding-top: 5.5rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  select:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--font-display);
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.font-mono-tabular {
+  font-family: var(--font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+/* Always-dark hardware surfaces (locked even in Daylight Mode) */
+.hardware-led,
+.sensor-hud {
+  color-scheme: only dark;
+  background-color: #0A0D10;
+  color: #FBBF24;
+  border: 1px solid #272214;
+}
+
+.urdu-subtitle {
+  display: inline-block;
+  margin-inline-start: 0.375rem;
+  font-size: 0.85em;
+  color: var(--text-secondary);
+  text-align: start;
+}
+
+.app-shell {
+  display: flex;
+  flex-direction: column;
+  min-block-size: 100dvh;
+  padding-inline: env(safe-area-inset-left) env(safe-area-inset-right);
+  padding-block-end: env(safe-area-inset-bottom);
+  scroll-padding-bottom: env(safe-area-inset-bottom);
+}
+
+.route-card-container {
+  container-type: inline-size;
+  container-name: route-card;
+}
+
+.sensor-hud-container {
+  container-type: inline-size;
+  container-name: sensor-hud;
+}
+
+.split-pane-container {
+  container-type: inline-size;
+  container-name: split-pane;
+}
+
+@container route-card (max-width: 340px) {
+  .route-card-container .font-mono-tabular {
+    font-size: 0.75rem;
+  }
+}
+
+@container split-pane (max-width: 520px) {
+  .split-pane-container h2 {
+    font-size: 1.0625rem;
+  }
+}
+
+@supports (color: contrast-color(red)) {
+  .badge-contrast {
+    color: contrast-color(var(--fleet-green-line-badge));
+  }
+}
+
+@media (forced-colors: active) {
+  .surface-card,
+  .surface-interactive,
+  .hardware-led,
+  .sensor-hud {
+    border: 1px solid CanvasText;
+  }
+  button:focus-visible,
+  input:focus-visible,
+  select:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+.touch-target {
+  min-inline-size: 24px;
+  min-block-size: 24px;
+}
+
+.stage-override-btn {
+  min-inline-size: 44px;
+  min-block-size: 44px;
+  transition: filter 0.12s ease, transform 0.08s ease;
+}
+
+button.surface-interactive:not(:disabled):hover,
+button.stage-override-btn:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+
+button.surface-interactive:not(:disabled):active,
+button.stage-override-btn:not(:disabled):active {
+  transform: scale(0.98);
+}
+
+@media (pointer: coarse) {
+  .touch-target {
+    min-inline-size: 44px;
+    min-block-size: 44px;
+  }
+}
+
+.surface-card {
+  background-color: var(--surface-card);
+  border: 1px solid var(--border-hairline);
+}
+
+.surface-interactive {
+  background-color: var(--surface-interactive);
+  border: 1px solid var(--border-hairline);
+}
+
+.bus-marker {
+  transition: transform 0.9s linear, opacity 0.25s ease;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after,
+  .bus-marker {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
