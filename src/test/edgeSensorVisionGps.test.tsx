@@ -1,8 +1,9 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { describe, expect, it, vi } from 'vitest';
 import { AppShell } from '../App';
 import { STOPS } from '../domain/catalog';
+import { acquireCameraStream } from '../services/cameraStream';
 import {
   AppProvider,
   type GeolocationLike,
@@ -564,9 +565,9 @@ describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
     );
 
     await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
-    await screen.findByRole('alert');
+    const alert = await screen.findByRole('alert');
 
-    await user.click(screen.getByRole('button', { name: 'Retry Camera' }));
+    await user.click(within(alert).getByRole('button', { name: 'Retry Camera' }));
     await waitFor(() => {
       expect(getUserMedia).toHaveBeenCalledTimes(2);
       expect(screen.queryByRole('alert')).not.toBeInTheDocument();
@@ -815,5 +816,127 @@ describe('Edge Sensor Vision (COCO-SSD) & Real Device GPS (#05)', () => {
       expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
     });
     store.dispose();
+  });
+
+  it('shows in-viewfinder camera-error-overlay with 0 FPS on failure and recovers via its Retry Camera button', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const denied = new Error('Device in use');
+    denied.name = 'NotAllowedError';
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(denied)
+      .mockResolvedValueOnce(stream);
+
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({
+      detect: vi.fn().mockResolvedValue([]),
+    });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    const overlay = await screen.findByTestId('camera-error-overlay');
+    expect(overlay).toHaveTextContent(/Device in use/i);
+    expect(screen.getByTestId('sensor-hud-top-right')).toHaveTextContent('0 FPS');
+
+    await user.click(within(overlay).getByRole('button', { name: 'Retry Camera' }));
+    await waitFor(() => {
+      expect(screen.queryByTestId('camera-error-overlay')).not.toBeInTheDocument();
+      expect(screen.getByTestId('camera-ai-status')).toBeInTheDocument();
+    });
+    store.dispose();
+  });
+
+  it('counts brisk left-to-right walking across a vertical tripwire and shows +1 IN crossing badge and person count', async () => {
+    const user = userEvent.setup();
+    const { stream } = createFakeStream();
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockResolvedValue(stream);
+
+    const sequence = [
+      [{ x: 0.85, y: 0.5, score: 0.72, bbox: [0.75, 0.25, 0.2, 0.5] as [number, number, number, number] }],
+      [{ x: 0.5, y: 0.5, score: 0.78, bbox: [0.4, 0.25, 0.2, 0.5] as [number, number, number, number] }],
+      [{ x: 0.15, y: 0.5, score: 0.74, bbox: [0.05, 0.25, 0.2, 0.5] as [number, number, number, number] }],
+    ];
+    let frameIdx = 0;
+    const detect = vi.fn().mockImplementation(async () => {
+      const idx = Math.min(frameIdx, sequence.length - 1);
+      frameIdx += 1;
+      return sequence[idx];
+    });
+    const loader = vi.fn<PersonDetectorLoader>().mockResolvedValue({ detect });
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const initialR2 = store.getBus('R2-04')!;
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/sensor"
+        personDetectorLoader={loader}
+        mediaDevicesProvider={{ getUserMedia }}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await user.click(screen.getByRole('button', { name: /Flip H ↔ V/i }));
+    await user.click(screen.getByRole('tab', { name: /My Webcam/i }));
+
+    await waitFor(
+      () => {
+        expect(store.getBus('R2-04')!.boardedCount).toBe(initialR2.boardedCount + 1);
+        expect(screen.getByTestId('crossing-event-badge')).toHaveTextContent('+1 IN');
+      },
+      { timeout: 2500 }
+    );
+    expect(screen.getByTestId('camera-ai-status')).toHaveTextContent(
+      'AI COUNTING • 1 PERSON'
+    );
+    store.dispose();
+  });
+
+  it('tries alternate videoinput devices when primary getUserMedia throws NotReadableError', async () => {
+    const { stream } = createFakeStream();
+    const busyErr = new Error('Device in use');
+    busyErr.name = 'NotReadableError';
+
+    const getUserMedia = vi
+      .fn<MediaDevicesLike['getUserMedia']>()
+      .mockRejectedValueOnce(busyErr)
+      .mockRejectedValueOnce(busyErr)
+      .mockRejectedValueOnce(busyErr)
+      .mockRejectedValueOnce(busyErr)
+      .mockResolvedValueOnce(stream);
+
+    const enumerateDevices = vi.fn().mockResolvedValue([
+      { kind: 'videoinput', deviceId: 'cam-busy', label: 'Integrated Cam' },
+      { kind: 'videoinput', deviceId: 'cam-usb', label: 'USB Webcam' },
+    ] as MediaDeviceInfo[]);
+
+    const acquired = await acquireCameraStream(
+      { getUserMedia, enumerateDevices },
+      'environment'
+    );
+    expect(acquired).toBe(stream);
+    expect(enumerateDevices).toHaveBeenCalledTimes(1);
+    expect(getUserMedia).toHaveBeenLastCalledWith({
+      video: { deviceId: { exact: 'cam-usb' } },
+      audio: false,
+    });
   });
 });

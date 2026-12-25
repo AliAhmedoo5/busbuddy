@@ -205,42 +205,8 @@ export function getAllPlaces(): ResolvedPlace[] {
   return [...landmarks, ...stops, ...dynamicAreas];
 }
 
-function findMatchInList(
-  list: ResolvedPlace[],
-  rawQuery: string,
-  q: string
-): ResolvedPlace | null {
-  const byId = list.find((p) => p.id === rawQuery);
-  if (byId) return byId;
-
-  const exact = list.find(
-    (p) =>
-      normalizeQuery(p.name) === q ||
-      normalizeQuery(p.urduName) === q ||
-      p.aliases.some((alias) => normalizeQuery(alias) === q)
-  );
-  if (exact) return exact;
-
-  const partial = list.find(
-    (p) =>
-      normalizeQuery(p.name).includes(q) ||
-      p.urduName.includes(rawQuery.trim()) ||
-      p.aliases.some((alias) => {
-        const normAlias = normalizeQuery(alias);
-        return (
-          normAlias.includes(q) ||
-          (normAlias.length >= 4 && q.includes(normAlias))
-        );
-      })
-  );
-  return partial ?? null;
-}
-
-export function resolvePlace(queryOrId: string): ResolvedPlace | null {
-  if (!queryOrId.trim()) return null;
-  const q = normalizeQuery(queryOrId);
-
-  const primary: ResolvedPlace[] = [
+function getPrimaryPlaces(): ResolvedPlace[] {
+  return [
     ...LANDMARKS.map((lm) => ({
       id: lm.id,
       name: lm.name,
@@ -264,8 +230,65 @@ export function resolvePlace(queryOrId: string): ResolvedPlace | null {
       aliases: stop.aliases,
     })),
   ];
+}
 
-  const primaryMatch = findMatchInList(primary, queryOrId, q);
+function findExactMatchInList(
+  list: ResolvedPlace[],
+  rawQuery: string,
+  q: string
+): ResolvedPlace | null {
+  const byId = list.find((p) => p.id === rawQuery);
+  if (byId) return byId;
+
+  const exact = list.find(
+    (p) =>
+      normalizeQuery(p.name) === q ||
+      normalizeQuery(p.urduName) === q ||
+      p.aliases.some((alias) => normalizeQuery(alias) === q)
+  );
+  return exact ?? null;
+}
+
+function findMatchInList(
+  list: ResolvedPlace[],
+  rawQuery: string,
+  q: string
+): ResolvedPlace | null {
+  const exact = findExactMatchInList(list, rawQuery, q);
+  if (exact) return exact;
+
+  const partial = list.find(
+    (p) =>
+      normalizeQuery(p.name).includes(q) ||
+      p.urduName.includes(rawQuery.trim()) ||
+      p.aliases.some((alias) => {
+        const normAlias = normalizeQuery(alias);
+        return (
+          normAlias.includes(q) ||
+          (normAlias.length >= 4 && q.includes(normAlias))
+        );
+      })
+  );
+  return partial ?? null;
+}
+
+export function resolveExactPlace(queryOrId: string): ResolvedPlace | null {
+  const trimmed = queryOrId.trim();
+  if (!trimmed) return null;
+  const q = normalizeQuery(trimmed);
+
+  const primaryMatch = findExactMatchInList(getPrimaryPlaces(), trimmed, q);
+  if (primaryMatch) return primaryMatch;
+
+  const dynamicAreas = KARACHI_DYNAMIC_AREAS.map(toDynamicResolvedPlace);
+  return findExactMatchInList(dynamicAreas, trimmed, q);
+}
+
+export function resolvePlace(queryOrId: string): ResolvedPlace | null {
+  if (!queryOrId.trim()) return null;
+  const q = normalizeQuery(queryOrId);
+
+  const primaryMatch = findMatchInList(getPrimaryPlaces(), queryOrId, q);
   if (primaryMatch) return primaryMatch;
 
   const dynamicAreas = KARACHI_DYNAMIC_AREAS.map(toDynamicResolvedPlace);
@@ -274,15 +297,42 @@ export function resolvePlace(queryOrId: string): ResolvedPlace | null {
 
 export function searchPlaces(query: string): ResolvedPlace[] {
   const all = getAllPlaces();
-  const q = normalizeQuery(query);
+  const trimmed = query.trim();
+  const q = normalizeQuery(trimmed);
   if (!q) return all;
 
-  return all.filter(
-    (p) =>
-      normalizeQuery(p.name).includes(q) ||
-      p.urduName.includes(query.trim()) ||
-      p.aliases.some((alias) => normalizeQuery(alias).includes(q))
-  );
+  const exactMatches: ResolvedPlace[] = [];
+  const startsWithMatches: ResolvedPlace[] = [];
+  const containsMatches: ResolvedPlace[] = [];
+
+  for (const p of all) {
+    const normName = normalizeQuery(p.name);
+    const normUrdu = normalizeQuery(p.urduName);
+    const normAliases = p.aliases.map(normalizeQuery);
+
+    if (
+      p.id === trimmed ||
+      normName === q ||
+      normUrdu === q ||
+      normAliases.some((a) => a === q)
+    ) {
+      exactMatches.push(p);
+    } else if (
+      normName.startsWith(q) ||
+      p.urduName.startsWith(trimmed) ||
+      normAliases.some((a) => a.startsWith(q))
+    ) {
+      startsWithMatches.push(p);
+    } else if (
+      normName.includes(q) ||
+      p.urduName.includes(trimmed) ||
+      normAliases.some((a) => a.includes(q))
+    ) {
+      containsMatches.push(p);
+    }
+  }
+
+  return [...exactMatches, ...startsWithMatches, ...containsMatches];
 }
 
 export function placeCoords(place: ResolvedPlace): LatLng {

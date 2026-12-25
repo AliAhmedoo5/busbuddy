@@ -165,7 +165,7 @@ export function createLazyCocoSsdLoader(): PersonDetectorLoader {
           const raw = await model.detect(
             target,
             options?.maxNumBoxes ?? 20,
-            options?.minScore ?? 0.45
+            options?.minScore ?? 0.35
           );
           const normW = offscreenCanvas
             ? INFERENCE_WIDTH
@@ -192,5 +192,5 @@ export async function runSingleFrameInference(
   detector: PersonDetector,
   source: VisionSourceElement
 ): Promise<DetectedPersonBox[]> {
-  return detector.detect(source, { maxNumBoxes: 20, minScore: 0.45 });
+  return detector.detect(source, { maxNumBoxes: 20, minScore: 0.35 });
 }

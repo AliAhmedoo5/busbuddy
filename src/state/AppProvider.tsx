@@ -42,6 +42,7 @@ import {
 
 export interface MediaDevicesLike {
   getUserMedia(constraints: MediaStreamConstraints): Promise<MediaStream>;
+  enumerateDevices?(): Promise<MediaDeviceInfo[]>;
 }
 
 export interface GeolocationLike {
@@ -480,7 +481,13 @@ export function AppProvider({
       selectedStopId,
       directionFilter,
       originId,
+      setOriginId,
       destinationId,
+      setDestinationId,
+      originPlaceOverride,
+      destinationPlaceOverride,
+      setDynamicOrigin,
+      setDynamicDestination,
       selectedBusId,
       highlightedCorridors,
       highlightedStops,

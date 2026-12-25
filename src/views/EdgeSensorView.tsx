@@ -54,7 +54,9 @@ import {
   attachAndPlayCameraStream,
   formatCameraError,
   hasActiveVideoTrack,
+  listVideoInputDevices,
   prepareVideoElementForLiveStream,
+  type VideoInputDeviceOption,
 } from '../services/cameraStream';
 import {
   HUD_RENDER_INTERVAL_MS,
@@ -180,12 +182,23 @@ export function EdgeSensorView({
   const [modelError, setModelError] = useState<string | null>(null);
   const [cameraRetryNonce, setCameraRetryNonce] = useState<number>(0);
   const [modelRetryNonce, setModelRetryNonce] = useState<number>(0);
+  const [videoDevices, setVideoDevices] = useState<VideoInputDeviceOption[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string>('');
+  const [lastCrossingBadge, setLastCrossingBadge] = useState<{
+    text: string;
+    direction: 'in' | 'out';
+    at: number;
+  } | null>(null);
   const [detections, setDetections] = useState<DetectedPersonBox[]>([]);
   const [uploadedUrl, setUploadedUrl] = useState<string | null>(null);
   const [uploadedMediaType, setUploadedMediaType] = useState<'image' | 'video' | null>(null);
 
   const storeRef = useRef(store);
   storeRef.current = store;
+  const cameraStateRef = useRef(cameraState);
+  cameraStateRef.current = cameraState;
+  const facingModeRef = useRef(facingMode);
+  facingModeRef.current = facingMode;
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedVideoRef = useRef<HTMLVideoElement | null>(null);
   const uploadedImageRef = useRef<HTMLImageElement | null>(null);
@@ -204,6 +217,7 @@ export function EdgeSensorView({
       fleetType: CORRIDORS[routeId].fleetType,
       orientation: 'horizontal',
       swapInOut: false,
+      maxMatchDistance: 0.42,
       initialOccupancy: startBus?.occupancy ?? 0,
       initialBoarded: startBus?.boardedCount ?? 0,
       initialAlighted: startBus?.alightedCount ?? 0,
@@ -321,6 +335,12 @@ export function EdgeSensorView({
     (boxes: Array<{ x: number; y: number }>, nowMs: number) => {
       const events = counterRef.current.processFrame(boxes, nowMs);
       if (events.length > 0) {
+        const latest = events[events.length - 1];
+        setLastCrossingBadge({
+          text: latest.direction === 'in' ? '+1 IN' : '-1 OUT',
+          direction: latest.direction,
+          at: nowMs,
+        });
         setCounterSnap(counterRef.current.getSnapshot());
         const sent = publisherRef.current.publishNow(
           buildPacketRef.current(nowMs),
@@ -352,6 +372,15 @@ export function EdgeSensorView({
       stopWebcamStream();
     };
   }, [stopWebcamStream]);
+
+  // Auto-clear crossing pulse badge after 1.5s
+  useEffect(() => {
+    if (!lastCrossingBadge) return;
+    const timer = setTimeout(() => {
+      setLastCrossingBadge(null);
+    }, 1500);
+    return () => clearTimeout(timer);
+  }, [lastCrossingBadge]);
 
   // Revoke previous object URL when replaced or on unmount
   useEffect(() => {
@@ -488,7 +517,11 @@ export function EdgeSensorView({
       }
 
       try {
-        const stream = await acquireCameraStream(mediaDevicesProvider, facingMode);
+        const stream = await acquireCameraStream(
+          mediaDevicesProvider,
+          facingMode,
+          selectedDeviceId || undefined
+        );
         if (cancelled) {
           const releasePromise = (async () => {
             if (stream && typeof stream.getTracks === 'function') {
@@ -498,6 +531,10 @@ export function EdgeSensorView({
           pendingCameraReleaseRef.current = releasePromise;
           return;
         }
+
+        void listVideoInputDevices(mediaDevicesProvider).then((devices) => {
+          if (!cancelled) setVideoDevices(devices);
+        });
 
         activeStream = stream;
         if (stream && typeof stream.getTracks === 'function') {
@@ -570,11 +607,18 @@ export function EdgeSensorView({
       } catch (err) {
         if (!cancelled) {
           setCameraState('error');
+          setFps(0);
           setCameraError(formatCameraError(err));
+          void listVideoInputDevices(mediaDevicesProvider).then((devices) => {
+            if (!cancelled) setVideoDevices(devices);
+          });
         }
       }
     };
 
+    void listVideoInputDevices(mediaDevicesProvider).then((devices) => {
+      if (!cancelled) setVideoDevices(devices);
+    });
     void startCameraStream();
 
     return () => {
@@ -593,6 +637,7 @@ export function EdgeSensorView({
     cameraRetryNonce,
     facingMode,
     mediaDevicesProvider,
+    selectedDeviceId,
     stopWebcamStream,
   ]);
 
@@ -620,6 +665,12 @@ export function EdgeSensorView({
 
         const runFrame = async () => {
           if (cancelled) return;
+          if (cameraStateRef.current === 'error') {
+            setDetections([]);
+            setFps(0);
+            scheduleNext(INFERENCE_INTERVAL_MS);
+            return;
+          }
           if (inFlight || !videoRef.current) {
             scheduleNext(INFERENCE_INTERVAL_MS);
             return;
@@ -631,10 +682,16 @@ export function EdgeSensorView({
             const boxes = await runSingleFrameInference(detector, videoRef.current);
             if (cancelled) return;
             setDetections(boxes);
-            ingestDetections(boxes, startedAt);
+            const alignedBoxes =
+              facingModeRef.current === 'user'
+                ? boxes.map((b) => ({ ...b, x: 1 - b.x }))
+                : boxes;
+            ingestDetections(alignedBoxes, startedAt);
             const elapsed = Math.max(1, Date.now() - startedAt);
             nextDelay = Math.max(INFERENCE_INTERVAL_MS, elapsed);
-            setFps(Math.min(30, Math.max(1, Math.round(1000 / nextDelay))));
+            if (cameraStateRef.current === 'live') {
+              setFps(Math.min(30, Math.max(1, Math.round(1000 / nextDelay))));
+            }
           } catch {
             // Skip transient frame error
           } finally {
@@ -1199,12 +1256,18 @@ export function EdgeSensorView({
         swapInOut={swapInOut}
         cameraMode={cameraMode}
         cameraState={cameraState}
+        cameraError={cameraError}
         detectorStatus={detectorStatus}
+        detectedCount={detections.length}
+        lastCrossingBadge={lastCrossingBadge}
         mirrorPreview={facingMode === 'user'}
         onTapStartCamera={handleTapStartCamera}
-        onSwitchCamera={() =>
-          setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
-        }
+        onRetryCamera={handleRetryCamera}
+        onToggleOrientation={handleToggleOrientation}
+        onSwitchCamera={() => {
+          setSelectedDeviceId('');
+          setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
+        }}
         actors={simActors}
         detections={detections}
         videoRef={videoRef}
@@ -1367,20 +1430,49 @@ export function EdgeSensorView({
 
         {/* Webcam Controls */}
         {cameraMode === 'webcam' && (
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Active lens: <strong className="uppercase">{facingMode === 'environment' ? 'Rear' : 'Front'}</strong> • 320×180 (16:9) local inference
-            </span>
-            <button
-              type="button"
-              onClick={() =>
-                setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'))
-              }
-              className="touch-target surface-interactive inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
-            >
-              <RefreshCw className="size-3.5" aria-hidden="true" />
-              Switch Camera ({facingMode === 'environment' ? 'Front' : 'Rear'})
-            </button>
+          <div className="flex flex-col gap-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                Active lens: <strong className="uppercase">{facingMode === 'environment' ? 'Rear' : 'Front'}</strong> • 320×180 (16:9) local inference
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setSelectedDeviceId('');
+                  setFacingMode((prev) => (prev === 'environment' ? 'user' : 'environment'));
+                }}
+                className="touch-target surface-interactive inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold"
+              >
+                <RefreshCw className="size-3.5" aria-hidden="true" />
+                Switch Camera ({facingMode === 'environment' ? 'Front' : 'Rear'})
+              </button>
+            </div>
+            {videoDevices.length > 1 && (
+              <label className="flex flex-wrap items-center gap-2 text-xs font-semibold">
+                <span style={{ color: 'var(--text-secondary)' }}>Camera device</span>
+                <select
+                  aria-label="Camera device"
+                  value={selectedDeviceId}
+                  onChange={(e) => {
+                    setCameraError(null);
+                    setSelectedDeviceId(e.target.value);
+                  }}
+                  className="touch-target surface-interactive min-w-0 flex-1 rounded-lg px-2.5 py-1.5 text-xs font-semibold"
+                >
+                  <option value="">Auto ({facingMode === 'environment' ? 'Rear' : 'Front'})</option>
+                  {videoDevices.map((dev) => (
+                    <option key={dev.deviceId} value={dev.deviceId}>
+                      {dev.label}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            )}
+            {orientation === 'horizontal' && (
+              <p className="text-[0.6875rem]" style={{ color: 'var(--text-secondary)' }}>
+                Walking left↔right across camera? Tap Flip H ↔ V for vertical counting.
+              </p>
+            )}
           </div>
         )}
 

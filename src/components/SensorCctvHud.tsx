@@ -1,5 +1,5 @@
 import { useEffect, useRef, type RefObject } from 'react';
-import { Play, RefreshCw } from 'lucide-react';
+import { ArrowLeftRight, Play, RefreshCw } from 'lucide-react';
 import type { CentroidDetection, TripwireOrientation } from '../domain/doorwayCounter';
 
 export type CameraInputMode = 'simulated' | 'webcam' | 'upload';
@@ -28,9 +28,14 @@ export interface SensorCctvHudProps {
   swapInOut: boolean;
   cameraMode: CameraInputMode;
   cameraState?: CameraStreamState;
+  cameraError?: string | null;
   detectorStatus?: DetectorStatus;
+  detectedCount?: number;
+  lastCrossingBadge?: { text: string; direction: 'in' | 'out'; at: number } | null;
   mirrorPreview?: boolean;
   onTapStartCamera?: () => void;
+  onRetryCamera?: () => void;
+  onToggleOrientation?: () => void;
   onSwitchCamera?: () => void;
   actors: HudOverlayActor[];
   detections?: CentroidDetection[];
@@ -57,9 +62,14 @@ export function SensorCctvHud({
   swapInOut,
   cameraMode,
   cameraState = 'idle',
+  cameraError = null,
   detectorStatus = 'idle',
+  detectedCount = 0,
+  lastCrossingBadge = null,
   mirrorPreview = false,
   onTapStartCamera,
+  onRetryCamera,
+  onToggleOrientation,
   onSwitchCamera,
   actors,
   detections = [],
@@ -433,6 +443,62 @@ export function SensorCctvHud({
           </div>
         )}
 
+        {cameraMode === 'webcam' && cameraState === 'error' && (
+          <div
+            className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-2.5 bg-black/75 px-4 text-center"
+            data-testid="camera-error-overlay"
+          >
+            <p className="max-w-md text-xs font-semibold text-red-300 sm:text-sm">
+              {cameraError || 'Camera unavailable.'}
+            </p>
+            <div className="flex flex-wrap items-center justify-center gap-2">
+              {onRetryCamera && (
+                <button
+                  type="button"
+                  onClick={onRetryCamera}
+                  className="touch-target rounded-xl border-2 px-3.5 py-2 text-xs font-bold shadow-lg"
+                  style={{
+                    backgroundColor: 'var(--grab-bar-yellow)',
+                    borderColor: '#FFFFFF',
+                    color: '#0B0E11',
+                  }}
+                >
+                  Retry Camera
+                </button>
+              )}
+              {onSwitchCamera && (
+                <button
+                  type="button"
+                  onClick={onSwitchCamera}
+                  className="touch-target inline-flex items-center gap-1.5 rounded-xl border px-3 py-2 text-xs font-bold text-slate-100 shadow-lg"
+                  style={{
+                    backgroundColor: 'rgba(10, 13, 16, 0.92)',
+                    borderColor: '#475569',
+                  }}
+                >
+                  <RefreshCw className="size-3.5" aria-hidden="true" />
+                  Switch Lens
+                </button>
+              )}
+            </div>
+          </div>
+        )}
+
+        {lastCrossingBadge && (
+          <div
+            className="pointer-events-none absolute left-1/2 top-12 z-20 -translate-x-1/2 rounded-full border-2 px-3.5 py-1 font-mono-tabular text-sm font-bold shadow-lg"
+            data-testid="crossing-event-badge"
+            style={{
+              backgroundColor:
+                lastCrossingBadge.direction === 'in' ? '#10B981' : '#EF4444',
+              borderColor: '#FFFFFF',
+              color: lastCrossingBadge.direction === 'in' ? '#0B0E11' : '#FFFFFF',
+            }}
+          >
+            {lastCrossingBadge.text}
+          </div>
+        )}
+
         {isIndoorSafeguardActive && (
           <div
             className="font-mono-tabular absolute bottom-2 left-2 z-20 rounded border px-2 py-0.5 text-[0.6875rem] font-bold"
@@ -469,11 +535,26 @@ export function SensorCctvHud({
               }}
             >
               {detectorStatus === 'ready'
-                ? 'AI COUNTING'
+                ? `AI COUNTING • ${detectedCount} ${detectedCount === 1 ? 'PERSON' : 'PEOPLE'}`
                 : detectorStatus === 'loading'
                   ? 'LOADING AI...'
                   : 'MANUAL ONLY'}
             </span>
+            {onToggleOrientation && (
+              <button
+                type="button"
+                onClick={onToggleOrientation}
+                aria-label="Quick flip tripwire orientation"
+                className="touch-target inline-flex items-center gap-1 rounded-md border px-2 py-1 font-mono-tabular text-[0.6875rem] font-bold text-slate-100"
+                style={{
+                  backgroundColor: 'rgba(10, 13, 16, 0.88)',
+                  borderColor: '#334155',
+                }}
+              >
+                <ArrowLeftRight className="size-3" aria-hidden="true" />
+                H↔V
+              </button>
+            )}
             {onSwitchCamera && (
               <button
                 type="button"

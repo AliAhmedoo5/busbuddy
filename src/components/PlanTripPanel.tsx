@@ -1,16 +1,20 @@
 import { ArrowLeftRight, ArrowRight, Footprints, Navigation } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
-import { CORRIDORS, STOPS } from '../domain/catalog';
+import { CORRIDORS, LANDMARK_MAP, STOPS } from '../domain/catalog';
 import { haversineKm } from '../domain/geo';
-import { getAllPlaces, placeCoords, resolvePlace } from '../domain/placeResolver';
+import {
+  placeCoords,
+  resolvePlace,
+  type ResolvedPlace,
+} from '../domain/placeResolver';
 import { planTrip } from '../domain/routing';
 import type { FeederLeg, ThemeMode } from '../domain/types';
 import { computeVerdict } from '../domain/verdict';
-import { geocodeKarachiPlace } from '../services/geocoder';
 import { calculateFairRickshaw, fetchRoadDistanceKm } from '../services/rickshaw';
 import { useApp } from '../state/AppProvider';
 import { CrowdTierBadge } from './CrowdTierBadge';
 import { FleetLiveryCard } from './FleetLiveryCard';
+import { PlaceAutocompleteInput } from './PlaceAutocompleteInput';
 
 function verdictStyle(type: 'WAIT' | 'BORDERLINE' | 'SWITCH', theme: ThemeMode) {
   const isLight = theme === 'light';
@@ -27,6 +31,10 @@ function verdictStyle(type: 'WAIT' | 'BORDERLINE' | 'SWITCH', theme: ThemeMode) 
   return isLight
     ? { bg: '#FEF2F2', border: '#DC2626', text: '#7F1D1D' }
     : { bg: '#450A0A', border: '#EF4444', text: '#FEE2E2' };
+}
+
+function isCatalogPlaceId(id: string): boolean {
+  return id in STOPS || id in LANDMARK_MAP;
 }
 
 function FeederLegRow({ feeder, testId }: { feeder: FeederLeg; testId: string }) {
@@ -79,68 +87,36 @@ export function PlanTripPanel() {
     setHighlightedStops,
   } = useApp();
 
-  const places = useMemo(() => getAllPlaces(), []);
-  const [originQuery, setOriginQuery] = useState<string>(
-    () => originPlaceOverride?.name ?? resolvePlace(originId)?.name ?? ''
-  );
-  const [destQuery, setDestQuery] = useState<string>(
-    () => destinationPlaceOverride?.name ?? resolvePlace(destinationId)?.name ?? ''
-  );
-
-  // Sync text inputs when scenario chips or voice chat change endpoints externally
-  useEffect(() => {
-    const resolved = originPlaceOverride ?? resolvePlace(originId);
-    if (resolved) setOriginQuery(resolved.name);
-  }, [originId, originPlaceOverride]);
-
-  useEffect(() => {
-    const resolved = destinationPlaceOverride ?? resolvePlace(destinationId);
-    if (resolved) setDestQuery(resolved.name);
-  }, [destinationId, destinationPlaceOverride]);
-
   const originPlace = useMemo(
-    () => originPlaceOverride ?? resolvePlace(originQuery) ?? resolvePlace(originId),
-    [originPlaceOverride, originQuery, originId]
+    () => originPlaceOverride ?? resolvePlace(originId),
+    [originPlaceOverride, originId]
   );
   const destPlace = useMemo(
-    () => destinationPlaceOverride ?? resolvePlace(destQuery) ?? resolvePlace(destinationId),
-    [destinationPlaceOverride, destQuery, destinationId]
+    () => destinationPlaceOverride ?? resolvePlace(destinationId),
+    [destinationPlaceOverride, destinationId]
   );
 
-  // Debounced Nominatim geocoding for arbitrary Karachi addresses typed by the user
-  useEffect(() => {
-    const trimmed = originQuery.trim();
-    if (trimmed.length < 3 || originPlaceOverride || resolvePlace(trimmed)) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      geocodeKarachiPlace(trimmed)
-        .then((hit) => {
-          if (!cancelled && hit) setDynamicOrigin(hit);
-        })
-        .catch(() => {});
-    }, 450);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [originQuery, originPlaceOverride, setDynamicOrigin]);
+  const [selectedOptionIdx, setSelectedOptionIdx] = useState<number>(0);
 
   useEffect(() => {
-    const trimmed = destQuery.trim();
-    if (trimmed.length < 3 || destinationPlaceOverride || resolvePlace(trimmed)) return;
-    let cancelled = false;
-    const timer = setTimeout(() => {
-      geocodeKarachiPlace(trimmed)
-        .then((hit) => {
-          if (!cancelled && hit) setDynamicDestination(hit);
-        })
-        .catch(() => {});
-    }, 450);
-    return () => {
-      cancelled = true;
-      clearTimeout(timer);
-    };
-  }, [destQuery, destinationPlaceOverride, setDynamicDestination]);
+    setSelectedOptionIdx(0);
+  }, [originPlace?.id, destPlace?.id]);
+
+  const commitOriginPlace = (place: ResolvedPlace) => {
+    if (isCatalogPlaceId(place.id)) {
+      setOriginId(place.id);
+    } else {
+      setDynamicOrigin(place);
+    }
+  };
+
+  const commitDestPlace = (place: ResolvedPlace) => {
+    if (isCatalogPlaceId(place.id)) {
+      setDestinationId(place.id);
+    } else {
+      setDynamicDestination(place);
+    }
+  };
 
   const [roadDist, setRoadDist] = useState<{
     distanceKm: number;
@@ -169,7 +145,15 @@ export function PlanTripPanel() {
     return () => {
       cancelled = true;
     };
-  }, [originPlace?.id, destPlace?.id, roadDistanceFetcher]);
+  }, [
+    originPlace?.id,
+    originPlace?.lat,
+    originPlace?.lng,
+    destPlace?.id,
+    destPlace?.lat,
+    destPlace?.lng,
+    roadDistanceFetcher,
+  ]);
 
   const tripOptions = useMemo(() => {
     if (!originPlace || !destPlace) return [];
@@ -179,7 +163,7 @@ export function PlanTripPanel() {
     });
   }, [originPlace, destPlace, buses, weather.rainBufferMin, nowMs]);
 
-  const bestTrip = tripOptions[0] ?? null;
+  const bestTrip = tripOptions[selectedOptionIdx] ?? tripOptions[0] ?? null;
 
   useEffect(() => {
     if (!bestTrip) {
@@ -235,104 +219,109 @@ export function PlanTripPanel() {
     }
   };
 
+  const sharesNearestStop =
+    Boolean(originPlace && destPlace) &&
+    originPlace!.id !== destPlace!.id &&
+    originPlace!.nearestStopId === destPlace!.nearestStopId;
+
   return (
     <div className="flex flex-col gap-3" data-testid="plan-trip-panel">
       <div className="flex flex-col gap-2">
-        <div className="flex items-end gap-1.5">
-          <div className="flex flex-1 flex-col gap-1">
-            <label
-              htmlFor="origin-input"
-              className="text-xs font-semibold uppercase tracking-wider"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Origin
-            </label>
-            <input
-              id="origin-input"
-              list="busbuddy-places-list"
-              value={originQuery}
-              onChange={(e) => {
-                const val = e.target.value;
-                setOriginQuery(val);
-                const match = resolvePlace(val);
-                if (match) setOriginId(match.id);
-              }}
-              placeholder="Stop or any Karachi area (EN / Urdu)"
-              className="surface-interactive touch-target w-full rounded-lg px-3 py-2 text-sm"
-              style={{ color: 'var(--text-primary)' }}
-            />
-            {originPlace && originPlace.kind === 'landmark' ? (
-              <span
-                className="font-mono-tabular text-[0.6875rem]"
-                style={{ color: 'var(--text-secondary)' }}
-              >
-                Nearest stop: {STOPS[originPlace.nearestStopId]?.name} (
-                {originPlace.feederDistanceKm.toFixed(1)} km)
-              </span>
-            ) : null}
-          </div>
+        <div className="flex items-start gap-1.5">
+          <PlaceAutocompleteInput
+            id="origin-input"
+            label="Origin"
+            selectedPlace={originPlace}
+            languageMode={languageMode}
+            onSelectPlace={commitOriginPlace}
+            showGpsButton
+          />
 
           <button
             type="button"
             onClick={swapEndpoints}
             aria-label="Swap origin and destination"
-            className="touch-target surface-interactive mb-0.5 inline-flex items-center justify-center rounded-lg px-2.5 py-2"
+            className="touch-target surface-interactive mt-5 inline-flex shrink-0 items-center justify-center rounded-lg px-2.5 py-2"
           >
             <ArrowLeftRight className="size-4" aria-hidden="true" />
           </button>
         </div>
 
-        <div className="flex flex-col gap-1">
-          <label
-            htmlFor="destination-input"
-            className="text-xs font-semibold uppercase tracking-wider"
-            style={{ color: 'var(--text-secondary)' }}
-          >
-            Destination
-          </label>
-          <input
-            id="destination-input"
-            list="busbuddy-places-list"
-            value={destQuery}
-            onChange={(e) => {
-              const val = e.target.value;
-              setDestQuery(val);
-              const match = resolvePlace(val);
-              if (match) setDestinationId(match.id);
-            }}
-            placeholder="Stop or any Karachi area (EN / Urdu)"
-            className="surface-interactive touch-target w-full rounded-lg px-3 py-2 text-sm"
-            style={{ color: 'var(--text-primary)' }}
-          />
-          {destPlace && destPlace.kind === 'landmark' ? (
-            <span
-              className="font-mono-tabular text-[0.6875rem]"
-              style={{ color: 'var(--text-secondary)' }}
-            >
-              Nearest stop: {STOPS[destPlace.nearestStopId]?.name} (
-              {destPlace.feederDistanceKm.toFixed(1)} km)
-            </span>
-          ) : null}
-        </div>
-
-        <datalist id="busbuddy-places-list">
-          {places.map((p) => (
-            <option key={p.id} value={p.name}>
-              {languageMode === 'en-ur' ? `${p.name} — ${p.urduName}` : p.name}
-            </option>
-          ))}
-        </datalist>
+        <PlaceAutocompleteInput
+          id="destination-input"
+          label="Destination"
+          selectedPlace={destPlace}
+          languageMode={languageMode}
+          onSelectPlace={commitDestPlace}
+        />
       </div>
 
       {!bestTrip || !verdict ? (
-        <div
-          className="surface-card rounded-xl p-4 text-sm"
-          style={{ color: 'var(--text-secondary)' }}
-        >
-          Choose two distinct Karachi stops or landmarks to calculate routes and Verdicts.
-        </div>
+        sharesNearestStop && originPlace && destPlace ? (
+          <div
+            className="surface-card flex flex-col gap-2 rounded-xl p-4 text-sm"
+            data-testid="same-stop-fallback"
+          >
+            <p className="font-semibold">
+              Direct walk or short rickshaw recommended
+            </p>
+            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+              Both {originPlace.name} and {destPlace.name} share nearest corridor stop{' '}
+              <strong>{STOPS[originPlace.nearestStopId]?.name}</strong> — no bus transfer needed.
+            </p>
+            <div
+              className="surface-interactive rounded-lg px-3 py-2 font-mono-tabular text-xs"
+              data-testid="fair-rickshaw-breakdown"
+              style={{ color: 'var(--text-secondary)' }}
+            >
+              {rickshaw.breakdownLine}
+            </div>
+          </div>
+        ) : (
+          <div
+            className="surface-card rounded-xl p-4 text-sm"
+            style={{ color: 'var(--text-secondary)' }}
+          >
+            Choose two distinct Karachi stops or landmarks to calculate routes and Verdicts.
+          </div>
+        )
       ) : (
         <div className="flex flex-col gap-2.5" aria-live="polite" data-testid="trip-result">
+          {/* Dynamic Route Alternatives */}
+          {tripOptions.length > 1 ? (
+            <div
+              className="flex flex-wrap gap-1.5"
+              role="group"
+              aria-label="Route options"
+              data-testid="trip-option-tabs"
+            >
+              {tripOptions.map((option, idx) => {
+                const isActive = option.id === bestTrip.id;
+                const chain = option.legs.map((l) => l.routeId).join(' → ');
+                return (
+                  <button
+                    key={option.id}
+                    type="button"
+                    aria-pressed={isActive}
+                    onClick={() => setSelectedOptionIdx(idx)}
+                    className="touch-target rounded-lg border px-2.5 py-1.5 font-mono-tabular text-xs font-semibold transition"
+                    style={{
+                      backgroundColor: isActive
+                        ? 'var(--fleet-green-line-badge)'
+                        : 'var(--surface-interactive)',
+                      borderColor: isActive
+                        ? 'var(--fleet-green-line)'
+                        : 'var(--border-hairline)',
+                      color: isActive ? '#FFFFFF' : 'var(--text-primary)',
+                    }}
+                  >
+                    {chain} • {option.totalDurationMin}m • Rs. {option.totalCostPkr}
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+
           {/* Verdict Banner */}
           {(() => {
             const colors = verdictStyle(verdict.type, theme);
