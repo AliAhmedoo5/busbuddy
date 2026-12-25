@@ -12,6 +12,7 @@ import {
   GEMINI_MODEL,
   handleChatRequest,
   handleNodeChatRequest,
+  normalizeAudioMimeType,
   type GenAiClientLike,
   type NodeLikeRequest,
   type NodeLikeResponse,
@@ -267,5 +268,62 @@ describe('/api/chat handler seam (#09)', () => {
     const json = okRes.getJson();
     expect(json.source).toBe('fallback');
     expect(json.action.routeId).toBe('R2');
+  });
+
+  it('normalizes extended audio MIME types and browser aliases', () => {
+    expect(normalizeAudioMimeType('audio/ogg;codecs=opus')).toBe('audio/ogg');
+    expect(normalizeAudioMimeType('audio/wav')).toBe('audio/wav');
+    expect(normalizeAudioMimeType('audio/x-wav')).toBe('audio/wav');
+    expect(normalizeAudioMimeType('audio/x-m4a')).toBe('audio/mp4');
+    expect(normalizeAudioMimeType('video/webm;codecs=opus')).toBe('audio/webm');
+    expect(normalizeAudioMimeType('audio/opus')).toBe('audio/ogg');
+    expect(normalizeAudioMimeType('image/png')).toBeNull();
+  });
+
+  it('returns an honest voice retry reply when audio-only request times out or fails', async () => {
+    const generateContent = vi.fn(
+      () => new Promise<{ text?: string }>(() => {})
+    );
+
+    const timeoutResult = await handleChatRequest(
+      {
+        audio: { base64: 'AAAA', mimeType: 'audio/ogg;codecs=opus', durationSec: 3 },
+        buses: createInitialFleetPackets(FIXED_NOW),
+        selectedStopId: 'baloch-colony',
+        nowMs: FIXED_NOW,
+      },
+      { genAiClient: { models: { generateContent } }, apiKey: 'test-key', timeoutMs: 30 }
+    );
+
+    expect(timeoutResult.source).toBe('fallback');
+    expect(timeoutResult.fallbackReason).toBe('timeout');
+    expect(timeoutResult.action.mode).toBe('unknown');
+    expect(timeoutResult.reply).toMatch(/timed out/i);
+    expect(timeoutResult.reply).not.toMatch(/Baloch Colony/i);
+    expect(countWords(timeoutResult.reply)).toBeLessThanOrEqual(MAX_TELEGRAPH_WORDS);
+
+    const errorResult = await handleChatRequest(
+      {
+        audio: { base64: 'AAAA', mimeType: 'audio/webm', durationSec: 2 },
+        buses: createInitialFleetPackets(FIXED_NOW),
+        selectedStopId: 'baloch-colony',
+        nowMs: FIXED_NOW,
+      },
+      {
+        genAiClient: {
+          models: {
+            generateContent: vi.fn(async () => {
+              throw new Error('400 invalid audio');
+            }),
+          },
+        },
+        apiKey: 'test-key',
+      }
+    );
+
+    expect(errorResult.source).toBe('fallback');
+    expect(errorResult.action.mode).toBe('unknown');
+    expect(errorResult.reply).toMatch(/Could not process voice audio/i);
+    expect(errorResult.reply).not.toMatch(/Baloch Colony/i);
   });
 });

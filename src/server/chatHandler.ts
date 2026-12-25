@@ -16,8 +16,9 @@ import { createInitialFleetPackets } from '../store/fleetReplay.js';
 export const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 export const GEMINI_MAX_OUTPUT_TOKENS = 120;
 export const GEMINI_TIMEOUT_MS = 6000;
-export const MAX_AUDIO_BASE64_LENGTH = 600_000;
-export const MAX_REQUEST_BODY_BYTES = 800_000;
+export const GEMINI_AUDIO_TIMEOUT_MS = 14_000;
+export const MAX_AUDIO_BASE64_LENGTH = 1_800_000;
+export const MAX_REQUEST_BODY_BYTES = 2_400_000;
 
 export interface GenAiClientLike {
   models: {
@@ -53,11 +54,34 @@ function readEnvVar(key: string): string | undefined {
 
 export function normalizeAudioMimeType(
   rawMime: string
-): 'audio/webm' | 'audio/mp4' | null {
+):
+  | 'audio/webm'
+  | 'audio/mp4'
+  | 'audio/ogg'
+  | 'audio/wav'
+  | 'audio/mpeg'
+  | 'audio/mp3'
+  | 'audio/aac'
+  | 'audio/m4a'
+  | null {
   const base = rawMime.split(';')[0]?.trim().toLowerCase();
-  if (base === 'audio/webm' || base === 'audio/mp4') {
+  if (!base) return null;
+  if (
+    base === 'audio/webm' ||
+    base === 'audio/mp4' ||
+    base === 'audio/ogg' ||
+    base === 'audio/wav' ||
+    base === 'audio/mpeg' ||
+    base === 'audio/mp3' ||
+    base === 'audio/aac' ||
+    base === 'audio/m4a'
+  ) {
     return base;
   }
+  if (base === 'video/webm') return 'audio/webm';
+  if (base === 'audio/x-m4a' || base === 'audio/mp4a-latm') return 'audio/mp4';
+  if (base === 'audio/opus') return 'audio/ogg';
+  if (base === 'audio/wave' || base === 'audio/x-wav') return 'audio/wav';
   return null;
 }
 
@@ -132,7 +156,26 @@ function runFallback(params: {
   rainBufferMin: number;
   nowMs: number;
   reason: 'missing-key' | 'rate-limit' | 'timeout' | 'error';
+  hasAudio?: boolean;
 }): ChatResponsePayload {
+  if (params.hasAudio && !params.text.trim()) {
+    const reply =
+      params.reason === 'timeout'
+        ? 'Voice request timed out. Tap mic to retry or type your question.'
+        : params.reason === 'rate-limit'
+          ? 'Voice assistant busy right now. Please retry shortly or type your question.'
+          : params.reason === 'missing-key'
+            ? 'Voice transcription needs GEMINI_API_KEY configured. Type your question instead.'
+            : 'Could not process voice audio. Speak clearly and retry, or type your question.';
+    return {
+      reply,
+      language: 'en',
+      action: { mode: 'unknown' },
+      source: 'fallback',
+      fallbackReason: params.reason,
+    };
+  }
+
   const language = detectAssistantLanguage(params.text);
   const action = extractActionDeterministically(params.text, params.selectedStopId);
   const { reply, resolvedAction } = computeDeterministicTelegraphReply({
@@ -184,6 +227,7 @@ export async function handleChatRequest(
         rainBufferMin,
         nowMs,
         reason: 'error',
+        hasAudio: true,
       });
     }
     audioPart = createPartFromBase64(payload.audio.base64, normalizedMime);
@@ -199,6 +243,7 @@ export async function handleChatRequest(
       rainBufferMin,
       nowMs,
       reason: 'missing-key',
+      hasAudio: Boolean(audioPart),
     });
   }
 
@@ -208,7 +253,8 @@ export async function handleChatRequest(
       ? deps.createGenAiClient(apiKey as string)
       : (new GoogleGenAI({ apiKey: apiKey as string }) as unknown as GenAiClientLike));
 
-  const timeoutMs = deps.timeoutMs ?? GEMINI_TIMEOUT_MS;
+  const timeoutMs =
+    deps.timeoutMs ?? (audioPart ? GEMINI_AUDIO_TIMEOUT_MS : GEMINI_TIMEOUT_MS);
   const controller = new AbortController();
   let timer: ReturnType<typeof setTimeout> | undefined;
 
@@ -280,6 +326,7 @@ export async function handleChatRequest(
       rainBufferMin,
       nowMs,
       reason: classifyFallbackReason(error),
+      hasAudio: Boolean(audioPart),
     });
   } finally {
     if (timer) clearTimeout(timer);

@@ -229,4 +229,115 @@ describe('Gemini Voice & Text Dock (#09)', () => {
 
     store.dispose();
   });
+
+  it('guards empty audio recordings with an inline mic error and does not call chatFetcher', async () => {
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const trackStop = vi.fn();
+    const getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ stop: trackStop }],
+    })) as unknown as (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+
+    class EmptyMediaRecorder {
+      static isTypeSupported = (mime: string) => mime === 'audio/webm';
+      state: 'inactive' | 'recording' = 'inactive';
+      mimeType = 'audio/webm';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob([], { type: 'audio/webm' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', EmptyMediaRecorder);
+    const chatFetcher = vi.fn();
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/"
+        mediaDevicesProvider={{ getUserMedia }}
+        chatFetcher={chatFetcher}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Ask BusBuddy by voice' }).click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: 'Stop voice recording' }).click();
+      await Promise.resolve();
+    });
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/No audio captured/i);
+    expect(chatFetcher).not.toHaveBeenCalled();
+    store.dispose();
+  });
+
+  it('shows a clear voice retry reply instead of a fake Baloch Colony arrival when audio-only request fails', async () => {
+    const store = createLocalTelemetryStore({ createChannel: () => null });
+    const getUserMedia = vi.fn(async () => ({
+      getTracks: () => [{ stop: vi.fn() }],
+    })) as unknown as (constraints: MediaStreamConstraints) => Promise<MediaStream>;
+
+    class ShortMediaRecorder {
+      static isTypeSupported = (mime: string) => mime === 'audio/webm';
+      state: 'inactive' | 'recording' = 'inactive';
+      mimeType = 'audio/webm';
+      ondataavailable: ((e: { data: Blob }) => void) | null = null;
+      onstop: (() => void) | null = null;
+      start() {
+        this.state = 'recording';
+      }
+      stop() {
+        this.state = 'inactive';
+        this.ondataavailable?.({ data: new Blob(['voice-bytes'], { type: 'audio/webm' }) });
+        this.onstop?.();
+      }
+    }
+    vi.stubGlobal('MediaRecorder', ShortMediaRecorder);
+    const chatFetcher = vi.fn(async () => {
+      throw new Error('network error');
+    });
+
+    render(
+      <AppProvider
+        store={store}
+        initialPath="/"
+        mediaDevicesProvider={{ getUserMedia }}
+        chatFetcher={chatFetcher}
+        disableReplayInterval
+      >
+        <AppShell />
+      </AppProvider>
+    );
+
+    await act(async () => {
+      screen.getByRole('button', { name: 'Ask BusBuddy by voice' }).click();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      screen.getByRole('button', { name: 'Stop voice recording' }).click();
+      await Promise.resolve();
+    });
+
+    await waitFor(() => {
+      expect(chatFetcher).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('gemini-reply')).toHaveTextContent(
+        /Could not reach voice assistant/i
+      );
+      expect(screen.getByTestId('gemini-reply')).not.toHaveTextContent(/Baloch Colony/i);
+      expect(screen.getByTestId('gemini-source-badge')).toHaveTextContent(
+        'Instant Fallback'
+      );
+    });
+    store.dispose();
+  });
 });

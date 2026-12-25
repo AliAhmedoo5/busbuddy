@@ -22,7 +22,12 @@ function pickSupportedAudioMime(): string {
   if (typeof MediaRecorder === 'undefined' || typeof MediaRecorder.isTypeSupported !== 'function') {
     return '';
   }
-  const candidates = ['audio/webm;codecs=opus', 'audio/webm', 'audio/mp4'];
+  const candidates = [
+    'audio/webm;codecs=opus',
+    'audio/webm',
+    'audio/mp4',
+    'audio/ogg;codecs=opus',
+  ];
   for (const mime of candidates) {
     if (MediaRecorder.isTypeSupported(mime)) {
       return mime;
@@ -73,6 +78,9 @@ export function GeminiVoiceDock() {
   );
   const [replyLanguage, setReplyLanguage] = useState<AssistantLanguage>('en');
   const [replySource, setReplySource] = useState<'idle' | 'gemini' | 'fallback'>('idle');
+  const [replyFallbackReason, setReplyFallbackReason] = useState<
+    ChatResponsePayload['fallbackReason'] | undefined
+  >(undefined);
   const [loading, setLoading] = useState(false);
   const [speakEnabled, setSpeakEnabled] = useState(false);
   const [isRecording, setIsRecording] = useState(false);
@@ -146,6 +154,7 @@ export function GeminiVoiceDock() {
       setReply(res.reply);
       setReplyLanguage(res.language);
       setReplySource(res.source);
+      setReplyFallbackReason(res.fallbackReason);
 
       const { action } = res;
       if (action.mode === 'plan' && (action.originId || action.originPlace) && (action.destinationId || action.destinationPlace)) {
@@ -209,7 +218,18 @@ export function GeminiVoiceDock() {
   );
 
   const runClientFallback = useCallback(
-    (text: string): ChatResponsePayload => {
+    (partial: Pick<ChatRequestPayload, 'text' | 'audio'>): ChatResponsePayload => {
+      const text = partial.text ?? '';
+      if (partial.audio && !text.trim()) {
+        return {
+          reply:
+            'Could not reach voice assistant. Tap mic to retry or type your question.',
+          language: 'en',
+          action: { mode: 'unknown' },
+          source: 'fallback',
+          fallbackReason: 'error',
+        };
+      }
       const language = detectAssistantLanguage(text);
       const action = extractActionDeterministically(text, selectedStopId);
       const { reply: fallbackReply, resolvedAction } =
@@ -252,7 +272,8 @@ export function GeminiVoiceDock() {
           response = await chatFetcher(payload);
         } else {
           const controller = new AbortController();
-          const timer = setTimeout(() => controller.abort(), 7000);
+          const fetchTimeoutMs = partial.audio ? 16_000 : 7_000;
+          const timer = setTimeout(() => controller.abort(), fetchTimeoutMs);
           try {
             const res = await fetch('/api/chat', {
               method: 'POST',
@@ -270,7 +291,7 @@ export function GeminiVoiceDock() {
         }
         applyAssistantAction(response);
       } catch {
-        applyAssistantAction(runClientFallback(partial.text ?? ''));
+        applyAssistantAction(runClientFallback(partial));
       } finally {
         setLoading(false);
       }
@@ -322,9 +343,17 @@ export function GeminiVoiceDock() {
       const stream = await mediaDevicesProvider.getUserMedia({ audio: true });
       streamRef.current = stream;
       const mimeType = pickSupportedAudioMime();
-      const recorder = mimeType
-        ? new MediaRecorder(stream, { mimeType })
-        : new MediaRecorder(stream);
+      let recorder: MediaRecorder;
+      try {
+        recorder = new MediaRecorder(stream, {
+          ...(mimeType ? { mimeType } : {}),
+          audioBitsPerSecond: 32_000,
+        });
+      } catch {
+        recorder = mimeType
+          ? new MediaRecorder(stream, { mimeType })
+          : new MediaRecorder(stream);
+      }
 
       chunksRef.current = [];
       recordStartedAtRef.current = Date.now();
@@ -349,16 +378,28 @@ export function GeminiVoiceDock() {
         const resolvedMime = mimeType || recorder.mimeType || 'audio/webm';
         const blob = new Blob(chunksRef.current, { type: resolvedMime });
         chunksRef.current = [];
+        if (blob.size === 0) {
+          setMicError(
+            'No audio captured. Hold/speak for at least 1 second and try again.'
+          );
+          return;
+        }
         void blobToBase64(blob)
-          .then((base64) =>
-            submitPayloadRef.current({
+          .then((base64) => {
+            if (!base64) {
+              setMicError(
+                'No audio captured. Hold/speak for at least 1 second and try again.'
+              );
+              return;
+            }
+            return submitPayloadRef.current({
               audio: {
                 base64,
                 mimeType: resolvedMime,
                 durationSec: Number(elapsedSec.toFixed(1)),
               },
-            })
-          )
+            });
+          })
           .catch(() => {
             setMicError('Could not process audio recording.');
           });
@@ -409,6 +450,11 @@ export function GeminiVoiceDock() {
             <span
               className="font-mono-tabular rounded border px-1.5 py-0.5 text-[0.625rem] font-semibold"
               data-testid="gemini-source-badge"
+              title={
+                replySource === 'fallback' && replyFallbackReason
+                  ? `Fallback reason: ${replyFallbackReason}`
+                  : undefined
+              }
               style={{
                 borderColor:
                   replySource === 'gemini'
