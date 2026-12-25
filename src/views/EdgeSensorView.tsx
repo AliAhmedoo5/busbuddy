@@ -235,6 +235,7 @@ export function EdgeSensorView({
   const [replayState, setReplayState] = useState(() => replayRef.current.getState());
   const [simActors, setSimActors] = useState<SimActor[]>([]);
   const [lastPublishedAt, setLastPublishedAt] = useState<number | null>(null);
+  const [lastOverrideLabel, setLastOverrideLabel] = useState<string | null>(null);
   const lastResetEpochRef = useRef(control.resetEpoch);
 
   const stopWebcamStream = useCallback(() => {
@@ -602,7 +603,7 @@ export function EdgeSensorView({
     }
 
     let cancelled = false;
-    let inferTimer: ReturnType<typeof setInterval> | null = null;
+    let inferTimer: ReturnType<typeof setTimeout> | null = null;
     let inFlight = false;
 
     setDetections([]);
@@ -612,25 +613,37 @@ export function EdgeSensorView({
         const detector = await ensureDetectorLoaded();
         if (cancelled) return;
 
-        inferTimer = setInterval(async () => {
-          if (cancelled || inFlight || !videoRef.current) return;
+        const scheduleNext = (delayMs: number) => {
+          if (cancelled) return;
+          inferTimer = setTimeout(runFrame, delayMs);
+        };
+
+        const runFrame = async () => {
+          if (cancelled) return;
+          if (inFlight || !videoRef.current) {
+            scheduleNext(INFERENCE_INTERVAL_MS);
+            return;
+          }
           inFlight = true;
           const startedAt = Date.now();
+          let nextDelay = INFERENCE_INTERVAL_MS;
           try {
             const boxes = await runSingleFrameInference(detector, videoRef.current);
             if (cancelled) return;
             setDetections(boxes);
             ingestDetections(boxes, startedAt);
             const elapsed = Math.max(1, Date.now() - startedAt);
-            setFps(
-              Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS))))
-            );
+            nextDelay = Math.max(INFERENCE_INTERVAL_MS, elapsed);
+            setFps(Math.min(30, Math.max(1, Math.round(1000 / nextDelay))));
           } catch {
             // Skip transient frame error
           } finally {
             inFlight = false;
+            scheduleNext(nextDelay);
           }
-        }, INFERENCE_INTERVAL_MS);
+        };
+
+        scheduleNext(INFERENCE_INTERVAL_MS);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -648,7 +661,7 @@ export function EdgeSensorView({
 
     return () => {
       cancelled = true;
-      if (inferTimer) clearInterval(inferTimer);
+      if (inferTimer) clearTimeout(inferTimer);
     };
   }, [
     cameraMode,
@@ -731,7 +744,7 @@ export function EdgeSensorView({
     };
   }, [cameraMode, cameraState]);
 
-  // Uploaded Video mode: ~8-10 Hz inference loop
+  // Uploaded Video mode: yielding ~8-10 Hz inference loop
   useEffect(() => {
     if (cameraMode !== 'upload' || uploadedMediaType !== 'video' || !uploadedUrl) {
       return;
@@ -739,7 +752,7 @@ export function EdgeSensorView({
 
     let cancelled = false;
     let inFlight = false;
-    let inferTimer: ReturnType<typeof setInterval> | null = null;
+    let inferTimer: ReturnType<typeof setTimeout> | null = null;
 
     const startVideoDetection = async () => {
       setCameraError(null);
@@ -747,10 +760,20 @@ export function EdgeSensorView({
         const detector = await ensureDetectorLoaded();
         if (cancelled) return;
 
-        inferTimer = setInterval(async () => {
-          if (cancelled || inFlight || !uploadedVideoRef.current) return;
+        const scheduleNext = (delayMs: number) => {
+          if (cancelled) return;
+          inferTimer = setTimeout(runFrame, delayMs);
+        };
+
+        const runFrame = async () => {
+          if (cancelled) return;
+          if (inFlight || !uploadedVideoRef.current) {
+            scheduleNext(INFERENCE_INTERVAL_MS);
+            return;
+          }
           inFlight = true;
           const now = Date.now();
+          let nextDelay = INFERENCE_INTERVAL_MS;
           try {
             const boxes = await runSingleFrameInference(
               detector,
@@ -760,13 +783,17 @@ export function EdgeSensorView({
             setDetections(boxes);
             ingestDetections(boxes, now);
             const elapsed = Math.max(1, Date.now() - now);
-            setFps(Math.min(30, Math.max(1, Math.round(1000 / Math.max(elapsed, INFERENCE_INTERVAL_MS)))));
+            nextDelay = Math.max(INFERENCE_INTERVAL_MS, elapsed);
+            setFps(Math.min(30, Math.max(1, Math.round(1000 / nextDelay))));
           } catch {
             // Ignore transient decode error
           } finally {
             inFlight = false;
+            scheduleNext(nextDelay);
           }
-        }, INFERENCE_INTERVAL_MS);
+        };
+
+        scheduleNext(INFERENCE_INTERVAL_MS);
       } catch (err) {
         if (!cancelled) {
           const message =
@@ -781,7 +808,7 @@ export function EdgeSensorView({
     startVideoDetection();
     return () => {
       cancelled = true;
-      if (inferTimer) clearInterval(inferTimer);
+      if (inferTimer) clearTimeout(inferTimer);
     };
   }, [cameraMode, ensureDetectorLoaded, ingestDetections, uploadedMediaType, uploadedUrl]);
 
@@ -1022,8 +1049,10 @@ export function EdgeSensorView({
   const handleStageOverride = (delta: number | 'reset') => {
     if (delta === 'reset') {
       counterRef.current.reset();
+      setLastOverrideLabel('Reset');
     } else {
       counterRef.current.applyOverride(delta);
+      setLastOverrideLabel(delta === 15 ? 'Rush Hour +15' : delta > 0 ? `+${delta}` : `${delta}`);
     }
     setCounterSnap(counterRef.current.getSnapshot());
     const now = Date.now();
@@ -1534,7 +1563,7 @@ export function EdgeSensorView({
               type="button"
               onClick={() => handleSpeedPreset(opt.id)}
               aria-pressed={gpsMode === 'route-replay' && speedPreset === opt.id}
-              className="touch-target rounded-md border px-2.5 py-1.5 text-xs font-semibold"
+              className="touch-target rounded-md border px-2.5 py-1.5 text-xs font-semibold transition hover:brightness-110 active:scale-[0.98]"
               style={{
                 backgroundColor:
                   gpsMode === 'route-replay' && speedPreset === opt.id
@@ -1558,42 +1587,52 @@ export function EdgeSensorView({
 
       {/* 44x44px Stage Override Pad */}
       <div className="surface-card flex flex-col gap-2 rounded-xl p-3">
-        <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
-          Stage Overrides (Instant Publish)
-        </span>
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <span className="text-xs font-semibold" style={{ color: 'var(--text-secondary)' }}>
+            Stage Overrides (Instant Publish)
+          </span>
+          <span
+            className="font-mono-tabular text-xs font-semibold"
+            style={{ color: 'var(--text-primary)' }}
+            data-testid="stage-override-status"
+          >
+            ONBOARD: {counterSnap.occupancy}/{counterSnap.maxCapacity} • IN: {counterSnap.boardedCount} • OUT: {counterSnap.alightedCount}
+            {lastOverrideLabel ? ` (${lastOverrideLabel})` : ''}
+          </span>
+        </div>
         <div className="grid grid-cols-3 gap-2">
           <button
             type="button"
             onClick={() => handleStageOverride(1)}
-            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold"
+            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
           >
             +1
           </button>
           <button
             type="button"
             onClick={() => handleStageOverride(-1)}
-            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold"
+            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
           >
             -1
           </button>
           <button
             type="button"
             onClick={() => handleStageOverride(5)}
-            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold"
+            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
           >
             +5
           </button>
           <button
             type="button"
             onClick={() => handleStageOverride(-5)}
-            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold"
+            className="stage-override-btn surface-interactive font-mono-tabular rounded-lg text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
           >
             -5
           </button>
           <button
             type="button"
             onClick={() => handleStageOverride(15)}
-            className="stage-override-btn rounded-lg border text-sm font-bold"
+            className="stage-override-btn rounded-lg border text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
             style={{
               backgroundColor: 'var(--grab-bar-yellow)',
               borderColor: 'var(--grab-bar-yellow)',
@@ -1605,7 +1644,7 @@ export function EdgeSensorView({
           <button
             type="button"
             onClick={() => handleStageOverride('reset')}
-            className="stage-override-btn rounded-lg border text-sm font-bold"
+            className="stage-override-btn rounded-lg border text-sm font-bold transition hover:brightness-110 active:scale-[0.98]"
             style={{
               backgroundColor: '#DC2626',
               borderColor: '#DC2626',
@@ -1636,7 +1675,7 @@ export function EdgeSensorView({
           </span>
         </div>
         <pre
-          className="font-mono-tabular overflow-x-auto rounded-lg border p-2 text-[0.6875rem] leading-relaxed"
+          className="font-mono-tabular whitespace-pre-wrap break-all rounded-lg border p-2 text-[0.6875rem] leading-relaxed"
           style={{
             backgroundColor: '#0A0D10',
             borderColor: '#263040',

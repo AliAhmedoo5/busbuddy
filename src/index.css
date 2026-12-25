@@ -79,6 +79,22 @@ body,
   font-family: var(--font-body);
   line-height: 1.5;
   text-wrap: pretty;
+  scroll-padding-top: 5.5rem;
+}
+
+@layer base {
+  button:not(:disabled),
+  select:not(:disabled),
+  [role='button']:not([aria-disabled='true']),
+  [role='tab']:not([aria-disabled='true']),
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  select:disabled {
+    cursor: not-allowed;
+  }
 }
 
 h1,
@@ -177,6 +193,17 @@ h3,
 .stage-override-btn {
   min-inline-size: 44px;
   min-block-size: 44px;
+  transition: filter 0.12s ease, transform 0.08s ease;
+}
+
+button.surface-interactive:not(:disabled):hover,
+button.stage-override-btn:not(:disabled):hover {
+  filter: brightness(1.12);
+}
+
+button.surface-interactive:not(:disabled):active,
+button.stage-override-btn:not(:disabled):active {
+  transform: scale(0.98);
 }
 
 @media (pointer: coarse) {

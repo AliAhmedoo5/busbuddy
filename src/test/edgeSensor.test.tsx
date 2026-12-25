@@ -89,6 +89,12 @@ describe('Edge Sensor Studio (/sensor)', () => {
     expect(screen.getByTestId('sensor-hud-top-left')).toHaveTextContent(
       `ONBOARD: ${updatedR2.occupancy}/80`
     );
+    expect(screen.getByTestId('stage-override-status')).toHaveTextContent(
+      `ONBOARD: ${updatedR2.occupancy}/80`
+    );
+    expect(screen.getByTestId('stage-override-status')).toHaveTextContent(
+      '(Rush Hour +15)'
+    );
 
     // Switch to Commuter view and verify the live-sensor state propagated
     await user.click(screen.getByRole('button', { name: 'Commuter' }));
